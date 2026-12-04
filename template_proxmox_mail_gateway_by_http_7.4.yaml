@@ -1621,7 +1621,7 @@ zabbix_export:
               preprocessing:
                 - type: JSONPATH
                   parameters:
-                    - '$.services[?(@.service==''{#SERVICE}'')].state_norm'
+                    - '$.services[?(@.service==''chrony'')].state.first()'
                   error_handler: DISCARD_VALUE
               master_item:
                 key: pmg.node.raw
