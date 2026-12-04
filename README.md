@@ -1,0 +1,1 @@
+# zabbix_pmg_template
