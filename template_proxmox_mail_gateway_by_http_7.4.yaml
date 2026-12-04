@@ -1621,13 +1621,15 @@ zabbix_export:
               preprocessing:
                 - type: JSONPATH
                   parameters:
-                    - '$.services[?(@.service==''chrony'')].state.first()'
+                    - '$.services[?(@.service==''{#SERVICE}'')].state.first()'
                   error_handler: DISCARD_VALUE
               master_item:
                 key: pmg.node.raw
               trigger_prototypes:
                 - uuid: 9f560b236edc401c9f26ecc69561f0b6
-                  expression: 'last(/Proxmox Mail Gateway by HTTP/pmg.service.state[{#SERVICE}])<>"running" and "{#SERVICE.ONESHOOT}"="0"'
+                  expression: |
+                    last(/Proxmox Mail Gateway by HTTP/pmg.service.state[{#SERVICE}])<>"running" and 
+                    "{#SERVICE.ONESHOOT}"="0" and "{#SERVICE.UNIT_STATE}"<>"not-found" and "{#SERVICE.ACTIVE_STATE}"<>"inactive"
                   name: 'PMG: Service {#SERVICE.NAME} ({#SERVICE}) is not running'
                   priority: HIGH
                   description: 'Systemd reports the service as inactive or failed. Mail processing stops if postfix, pmg-smtp-filter or pmgpolicy are affected. One-shot services ({$PMG.SERVICE.IGNORE}) do not trigger.'
@@ -1650,7 +1652,9 @@ zabbix_export:
                           '{#SERVICE}': String(s.service),
                           '{#SERVICE.NAME}': String(s.name || s.service),
                           '{#SERVICE.DESC}': String(s.desc || ''),
-                          '{#SERVICE.ONESHOOT}': String(s.oneshot || '0')
+                          '{#SERVICE.ONESHOOT}': String(s.oneshot || '0'),
+                          '{#SERVICE.UNIT_STATE}': String(s['unit-state'] || '0'),
+                          '{#SERVICE.ACTIVE_\STATE}': String(s['active-state'] || '0') 
                       });
                   }
                   return JSON.stringify(out);
