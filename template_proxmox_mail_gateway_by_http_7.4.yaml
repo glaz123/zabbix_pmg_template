@@ -1463,424 +1463,424 @@ zabbix_export:
       description: Discovers cluster nodes from GET /cluster/status. On a standalone installation discovers the local node; in that case the CPU/memory triggers duplicate the node-level triggers at INFO severity.
       name: 'PMG: Cluster nodes discovery'
       key: pmg.cluster.nodes.discovery
-    triggers:
-    - uuid: 0d28d31c90ea5c5084996d9cfb60a000
-      expression: nodata(/Proxmox Mail Gateway by HTTP/pmg.node.raw,15m)=1
-      name: 'PMG: API is unreachable (no data)'
-      priority: HIGH
-      description: No node status has been collected for 15 minutes. The PMG host may be down, unreachable from Zabbix, or the API credentials are wrong. Check Latest data for error details on pmg.node.raw.
-      tags:
-      - tag: scope
-        value: availability
-      - tag: target
-        value: pmg
-    - uuid: ecc88180df425185a1c6cec9763848d7
-      expression: nodata(/Proxmox Mail Gateway by HTTP/pmg.queue.raw,10m)=1
-      name: 'PMG: Queue data is missing'
-      priority: AVERAGE
-      description: Mail queue collection stopped working while other API calls may still succeed - queue monitoring is the primary purpose of this template.
-      tags:
-      - tag: scope
-        value: availability
-      - tag: component
-        value: queue
-      - tag: target
-        value: pmg
-    - uuid: d06132b6647a54e588b16d368949c6e5
-      expression: nodata(/Proxmox Mail Gateway by HTTP/pmg.stats.raw,30m)=1
-      name: 'PMG: Mail statistics are missing'
-      priority: INFO
-      description: Mail statistics collection stopped working.
-      tags:
-      - tag: scope
-        value: availability
-      - tag: target
-        value: pmg
-    - uuid: 90c2e8b2aa4451299e0ce6cd0531442f
-      expression: nodata(/Proxmox Mail Gateway by HTTP/pmg.cluster.raw,20m)=1
-      name: 'PMG: Cluster status is missing'
-      priority: WARNING
-      description: Cluster status collection stopped working.
-      tags:
-      - tag: scope
-        value: availability
-      - tag: target
-        value: pmg
-    - uuid: cb40745e565058c3a8afe63c8461f414
-      expression: nodata(/Proxmox Mail Gateway by HTTP/pmg.version.raw,6h)=1
-      name: 'PMG: Version, subscription and certificate data is missing'
-      priority: INFO
-      description: Version/subscription/certificate collection stopped working.
-      tags:
-      - tag: scope
-        value: availability
-      - tag: target
-        value: pmg
-    - uuid: f5e7b6b0cb34504fa81acb7d45c5728e
-      expression: last(/Proxmox Mail Gateway by HTTP/pmg.node.uptime)<600
-      name: 'PMG: Host has been restarted (uptime < 10 minutes)'
-      priority: INFO
-      description: Uptime below 10 minutes - the PMG host was rebooted.
-      manual_close: 'YES'
-      tags:
-      - tag: scope
-        value: notice
-      - tag: target
-        value: pmg
-    - uuid: 129bf7231e235602bce8c77bc9301328
-      expression: avg(/Proxmox Mail Gateway by HTTP/pmg.node.cpu,5m)>{$PMG.CPU.PUSED.MAX.WARN}
-      name: 'PMG: High CPU utilization'
-      priority: WARNING
-      description: CPU utilization above {$PMG.CPU.PUSED.MAX.WARN}% for 5 minutes.
-      tags:
-      - tag: scope
-        value: performance
-      - tag: target
-        value: pmg
-    - uuid: 46be597f70f356cc8d07eb3a8a4ed7ff
-      expression: avg(/Proxmox Mail Gateway by HTTP/pmg.node.cpu,5m)>{$PMG.CPU.PUSED.MAX.HIGH}
-      name: 'PMG: Critical CPU utilization'
-      priority: AVERAGE
-      description: CPU utilization above {$PMG.CPU.PUSED.MAX.HIGH}% for 5 minutes.
-      tags:
-      - tag: scope
-        value: performance
-      - tag: target
-        value: pmg
-    - uuid: dd06b43e1079523eb857e3fee3e6961b
-      expression: avg(/Proxmox Mail Gateway by HTTP/pmg.node.loadavg1,5m)>last(/Proxmox Mail Gateway by HTTP/pmg.node.cpu.cores)*{$PMG.LOAD.RATIO.WARN}
-      name: 'PMG: Load average too high (relative to CPU count)'
-      priority: WARNING
-      description: 1-minute load average exceeds {$PMG.LOAD.RATIO.WARN} x CPU cores for 5 minutes.
-      tags:
-      - tag: scope
-        value: performance
-      - tag: target
-        value: pmg
-    - uuid: fdaf05d6473a50e498d0c74cad4b5c0c
-      expression: avg(/Proxmox Mail Gateway by HTTP/pmg.node.mem.pused,5m)>{$PMG.MEM.PUSED.MAX.WARN}
-      name: 'PMG: High memory utilization'
-      priority: WARNING
-      description: Memory utilization above {$PMG.MEM.PUSED.MAX.WARN}% for 5 minutes.
-      tags:
-      - tag: scope
-        value: performance
-      - tag: target
-        value: pmg
-    - uuid: d0698c294ce15f8190649d03fafe1b51
-      expression: avg(/Proxmox Mail Gateway by HTTP/pmg.node.mem.pused,5m)>{$PMG.MEM.PUSED.MAX.HIGH}
-      name: 'PMG: Critical memory utilization'
-      priority: AVERAGE
-      description: Memory utilization above {$PMG.MEM.PUSED.MAX.HIGH}% for 5 minutes.
-      tags:
-      - tag: scope
-        value: performance
-      - tag: target
-        value: pmg
-    - uuid: 644d0f7ef8ed50bd92e09c06220d7b4e
-      expression: avg(/Proxmox Mail Gateway by HTTP/pmg.node.swap.pused,15m)>{$PMG.SWAP.PUSED.MAX.WARN}
-      name: 'PMG: High swap utilization'
-      priority: WARNING
-      description: Swap usage above {$PMG.SWAP.PUSED.MAX.WARN}% for 15 minutes - the host is under memory pressure.
-      tags:
-      - tag: scope
-        value: performance
-      - tag: target
-        value: pmg
-    - uuid: a47fb26b21a05c4bbd3f9956628641f9
-      expression: avg(/Proxmox Mail Gateway by HTTP/pmg.node.rootfs.pused,5m)>{$PMG.ROOTFS.PUSED.MAX.WARN}
-      name: 'PMG: Root filesystem is running out of space'
-      priority: WARNING
-      description: Root filesystem usage above {$PMG.ROOTFS.PUSED.MAX.WARN}%. The quarantine database and mail logs grow continuously - clean the quarantine or extend the disk before the system stops accepting mail.
-      tags:
-      - tag: scope
-        value: capacity
-      - tag: target
-        value: pmg
-    - uuid: 5288ac653cce535fb0ba8036fd221310
-      expression: avg(/Proxmox Mail Gateway by HTTP/pmg.node.rootfs.pused,5m)>{$PMG.ROOTFS.PUSED.MAX.HIGH}
-      name: 'PMG: Root filesystem is critically full'
-      priority: AVERAGE
-      description: Root filesystem usage above {$PMG.ROOTFS.PUSED.MAX.HIGH}% - mail processing is about to fail.
-      tags:
-      - tag: scope
-        value: capacity
-      - tag: target
-        value: pmg
-    - uuid: 2c557c57c8bb576f9d79d9264956e418
-      expression: avg(/Proxmox Mail Gateway by HTTP/pmg.node.iowait,15m)>{$PMG.IOWAIT.MAX.WARN}
-      name: 'PMG: High disk I/O wait'
-      priority: WARNING
-      description: CPU iowait above {$PMG.IOWAIT.MAX.WARN}% for 15 minutes - the disks cannot keep up (quarantine cleanup, high mail volume or failing disk).
-      tags:
-      - tag: scope
-        value: performance
-      - tag: target
-        value: pmg
-    - uuid: eb1942ac268255389888cb7d76431b4a
-      expression: avg(/Proxmox Mail Gateway by HTTP/pmg.node.insync,5m)=0
-      name: 'PMG: Configuration database is out of sync'
-      priority: WARNING
-      description: 'The node reports insync=false: the PMG config database has not been replicated within 3 minutes.'
-      tags:
-      - tag: component
-        value: cluster
-      - tag: target
-        value: pmg
-    - uuid: cd13f4a0e9f35e48b9f80eb34b784673
-      expression: abs(avg(/Proxmox Mail Gateway by HTTP/pmg.node.timedrift,10m))>{$PMG.TIMESKEW.MAX.WARN}
-      name: 'PMG: Large clock drift between Zabbix and PMG'
-      priority: WARNING
-      description: Reported server time differs from the Zabbix clock by more than {$PMG.TIMESKEW.MAX.WARN} seconds - NTP is probably not working on the PMG host.
-      tags:
-      - tag: scope
-        value: notice
-      - tag: target
-        value: pmg
-    - uuid: efeb2fcbf22b5779b49b462d26a87974
-      expression: last(/Proxmox Mail Gateway by HTTP/pmg.node.pmgversion,#2)<>last(/Proxmox Mail Gateway by HTTP/pmg.node.pmgversion,#1)
-      name: 'PMG: PMG version has changed'
-      priority: INFO
-      description: The installed PMG version has changed (upgrade performed).
-      manual_close: 'YES'
-      tags:
-      - tag: scope
-        value: notice
-      - tag: target
-        value: pmg
-    - uuid: 245682a1fc50581a8b6893c4cfb64a18
-      expression: avg(/Proxmox Mail Gateway by HTTP/pmg.queue.deferred.messages,5m)>={$PMG.QUEUE.DEFERRED.WARN}
-      name: 'PMG: Deferred mail queue is filling up'
-      priority: WARNING
-      description: More than {$PMG.QUEUE.DEFERRED.WARN} messages are waiting in the deferred queue. Outbound mail is not being delivered - check the mail log, DNS and the receiving MTAs.
-      tags:
-      - tag: component
-        value: queue
-      - tag: target
-        value: pmg
-    - uuid: a0d8edc02f7b5ae482576c5af1055e0d
-      expression: avg(/Proxmox Mail Gateway by HTTP/pmg.queue.deferred.messages,5m)>={$PMG.QUEUE.DEFERRED.HIGH}
-      name: 'PMG: Deferred mail queue is critically full'
-      priority: AVERAGE
-      description: More than {$PMG.QUEUE.DEFERRED.HIGH} messages deferred. Mail flow is severely disrupted.
-      tags:
-      - tag: component
-        value: queue
-      - tag: target
-        value: pmg
-    - uuid: 2cb00269e98b5ea5ac04fc943a6fa290
-      expression: avg(/Proxmox Mail Gateway by HTTP/pmg.queue.deferred.oldest,10m)>{$PMG.QUEUE.OLDEST.WARN}
-      name: 'PMG: Oldest deferred message is too old'
-      priority: WARNING
-      description: A message has been sitting in the deferred queue for longer than {$PMG.QUEUE.OLDEST.WARN} seconds even though the queue may be small.
-      tags:
-      - tag: component
-        value: queue
-      - tag: target
-        value: pmg
-    - uuid: bbfa2cd8f6a45755b66322e12bd2b020
-      expression: avg(/Proxmox Mail Gateway by HTTP/pmg.queue.active.messages,5m)>{$PMG.QUEUE.ACTIVE.WARN}
-      name: 'PMG: Active queue is backing up'
-      priority: WARNING
-      description: More than {$PMG.QUEUE.ACTIVE.WARN} messages in the active queue - deliveries are not draining.
-      tags:
-      - tag: component
-        value: queue
-      - tag: target
-        value: pmg
-    - uuid: 010b3be1770f5450ae38bd6bdfc7c468
-      expression: avg(/Proxmox Mail Gateway by HTTP/pmg.queue.hold.messages,10m)>{$PMG.QUEUE.HOLD.WARN}
-      name: 'PMG: Messages are waiting in the hold queue'
-      priority: WARNING
-      description: More than {$PMG.QUEUE.HOLD.WARN} messages parked in the hold queue. Held mail must be released or deleted manually.
-      tags:
-      - tag: component
-        value: queue
-      - tag: target
-        value: pmg
-    - uuid: 19f3ac1b711151fc91dd2b8d067c93a5
-      expression: avg(/Proxmox Mail Gateway by HTTP/pmg.queue.total,10m)>{$PMG.QUEUE.TOTAL.WARN}
-      name: 'PMG: Total mail queue is too large'
-      priority: WARNING
-      description: More than {$PMG.QUEUE.TOTAL.WARN} messages queued in total.
-      tags:
-      - tag: component
-        value: queue
-      - tag: target
-        value: pmg
-    - uuid: cc8ef85eeb005356b46737f11942d779
-      expression: last(/Proxmox Mail Gateway by HTTP/pmg.mail.virus.count)>0
-      name: 'PMG: Virus detected in the last hour'
-      priority: WARNING
-      description: At least one mail containing a virus was detected in the last hour. Check pmg.mail.virus.names for the detected malware.
-      manual_close: 'YES'
-      tags:
-      - tag: component
-        value: mail
-      - tag: target
-        value: pmg
-    - uuid: d4407a5b72985e30be68d01706d15794
-      expression: last(/Proxmox Mail Gateway by HTTP/pmg.pkg.updates)>0
-      name: 'PMG: Package updates are available'
-      priority: INFO
-      description: Pending package upgrades are reported by the API (the apt package cache must be refreshed on the PMG host for the list to be current).
-      manual_close: 'YES'
-      tags:
-      - tag: scope
-        value: notice
-      - tag: target
-        value: pmg
-    - uuid: 3d7fcbcdb7b15a7196a6db855b2f7b24
-      expression: last(/Proxmox Mail Gateway by HTTP/pmg.cert.days)<{$PMG.CERT.EXPIRY.WARN} and last(/Proxmox Mail Gateway by HTTP/pmg.cert.days)>=0
-      name: 'PMG: Node certificate expires soon'
-      priority: WARNING
-      description: The node certificate that expires next is valid for less than {$PMG.CERT.EXPIRY.WARN} days.
-      tags:
-      - tag: scope
-        value: security
-      - tag: target
-        value: pmg
-    - uuid: 19fa8f5c179a5435b53336cd1e30b947
-      expression: last(/Proxmox Mail Gateway by HTTP/pmg.cert.days)<{$PMG.CERT.EXPIRY.HIGH}
-      name: 'PMG: Node certificate has expired or expires imminently'
-      priority: AVERAGE
-      description: The node certificate that expires next is valid for less than {$PMG.CERT.EXPIRY.HIGH} days (or has already expired). Browsers and mail flows using TLS verification will fail.
-      tags:
-      - tag: scope
-        value: security
-      - tag: target
-        value: pmg
-    - uuid: cbac54f1bdeb5a098ba1535c63bf14c6
-      expression: last(/Proxmox Mail Gateway by HTTP/pmg.subscription.status)="notfound"
-      name: 'PMG: No subscription found'
-      priority: INFO
-      description: The PMG node reports subscription status "notfound". Monitoring works without a subscription; this is informational only.
-      manual_close: 'YES'
-      tags:
-      - tag: scope
-        value: notice
-      - tag: target
-        value: pmg
-    graphs:
-    - uuid: 45ad9c4748105e6080196f2c31dd8f2c
-      name: 'PMG: Mail queue size'
-      ymin_type: FIXED
-      ymin_value: '0'
-      graph_items:
-      - sortorder: '0'
-        color: 1A7C11
-        item:
-          host: Proxmox Mail Gateway by HTTP
-          key: pmg.queue.total
-      - sortorder: '1'
-        color: F63100
-        item:
-          host: Proxmox Mail Gateway by HTTP
-          key: pmg.queue.deferred.messages
-      - sortorder: '2'
-        color: 2774A4
-        item:
-          host: Proxmox Mail Gateway by HTTP
-          key: pmg.queue.active.messages
-      - sortorder: '3'
-        color: FFD86F
-        item:
-          host: Proxmox Mail Gateway by HTTP
-          key: pmg.queue.incoming.messages
-      - sortorder: '4'
-        color: 9E25FB
-        item:
-          host: Proxmox Mail Gateway by HTTP
-          key: pmg.queue.hold.messages
-    - uuid: a0351c303eb151a08fef16d8b3fe3095
-      name: 'PMG: Mail flow (messages per hour)'
-      ymin_type: FIXED
-      ymin_value: '0'
-      graph_items:
-      - sortorder: '0'
-        color: 1A7C11
-        item:
-          host: Proxmox Mail Gateway by HTTP
-          key: pmg.mail.count.in
-      - sortorder: '1'
-        color: 2774A4
-        item:
-          host: Proxmox Mail Gateway by HTTP
-          key: pmg.mail.count.out
-      - sortorder: '2'
-        color: F63100
-        item:
-          host: Proxmox Mail Gateway by HTTP
-          key: pmg.mail.spam.in
-      - sortorder: '3'
-        color: 9E25FB
-        item:
-          host: Proxmox Mail Gateway by HTTP
-          key: pmg.mail.virus.in
-    - uuid: 3ac02e465be15443bedaa3c916d7edf8
-      name: 'PMG: Mail traffic (bytes per hour)'
-      ymin_type: FIXED
-      ymin_value: '0'
-      graph_items:
-      - sortorder: '0'
-        color: 1A7C11
-        item:
-          host: Proxmox Mail Gateway by HTTP
-          key: pmg.mail.bytes.in
-      - sortorder: '1'
-        color: 2774A4
-        item:
-          host: Proxmox Mail Gateway by HTTP
-          key: pmg.mail.bytes.out
-    - uuid: 624eb07e2b5657e2b4072d2a4b37527b
-      name: 'PMG: Mail flow (5 minutes)'
-      ymin_type: FIXED
-      ymin_value: '0'
-      graph_items:
-      - sortorder: '0'
-        color: 1A7C11
-        item:
-          host: Proxmox Mail Gateway by HTTP
-          key: pmg.mail.count.in.5m
-      - sortorder: '1'
-        color: 2774A4
-        item:
-          host: Proxmox Mail Gateway by HTTP
-          key: pmg.mail.count.out.5m
-      - sortorder: '2'
-        color: F63100
-        item:
-          host: Proxmox Mail Gateway by HTTP
-          key: pmg.mail.spam.in.5m
-    - uuid: 00a0221cd31854af94489542a7726634
-      name: 'PMG: System utilization'
-      ymin_type: FIXED
-      ymin_value: '0'
-      ymax_type: FIXED
-      ymax_value: '100'
-      graph_items:
-      - sortorder: '0'
-        color: 1A7C11
-        item:
-          host: Proxmox Mail Gateway by HTTP
-          key: pmg.node.cpu
-      - sortorder: '1'
-        color: 2774A4
-        item:
-          host: Proxmox Mail Gateway by HTTP
-          key: pmg.node.mem.pused
-      - sortorder: '2'
-        color: F63100
-        item:
-          host: Proxmox Mail Gateway by HTTP
-          key: pmg.node.iowait
-    - uuid: f962b4e53b225fa88cca9d3a25d7f0a3
-      name: 'PMG: Deferred queue age'
-      ymin_type: FIXED
-      ymin_value: '0'
-      graph_items:
-      - sortorder: '0'
-        color: F63100
-        item:
-          host: Proxmox Mail Gateway by HTTP
-          key: pmg.queue.deferred.oldest
+  triggers:
+  - uuid: 0d28d31c90ea5c5084996d9cfb60a000
+    expression: nodata(/Proxmox Mail Gateway by HTTP/pmg.node.raw,15m)=1
+    name: 'PMG: API is unreachable (no data)'
+    priority: HIGH
+    description: No node status has been collected for 15 minutes. The PMG host may be down, unreachable from Zabbix, or the API credentials are wrong. Check Latest data for error details on pmg.node.raw.
+    tags:
+    - tag: scope
+      value: availability
+    - tag: target
+      value: pmg
+  - uuid: ecc88180df425185a1c6cec9763848d7
+    expression: nodata(/Proxmox Mail Gateway by HTTP/pmg.queue.raw,10m)=1
+    name: 'PMG: Queue data is missing'
+    priority: AVERAGE
+    description: Mail queue collection stopped working while other API calls may still succeed - queue monitoring is the primary purpose of this template.
+    tags:
+    - tag: scope
+      value: availability
+    - tag: component
+      value: queue
+    - tag: target
+      value: pmg
+  - uuid: d06132b6647a54e588b16d368949c6e5
+    expression: nodata(/Proxmox Mail Gateway by HTTP/pmg.stats.raw,30m)=1
+    name: 'PMG: Mail statistics are missing'
+    priority: INFO
+    description: Mail statistics collection stopped working.
+    tags:
+    - tag: scope
+      value: availability
+    - tag: target
+      value: pmg
+  - uuid: 90c2e8b2aa4451299e0ce6cd0531442f
+    expression: nodata(/Proxmox Mail Gateway by HTTP/pmg.cluster.raw,20m)=1
+    name: 'PMG: Cluster status is missing'
+    priority: WARNING
+    description: Cluster status collection stopped working.
+    tags:
+    - tag: scope
+      value: availability
+    - tag: target
+      value: pmg
+  - uuid: cb40745e565058c3a8afe63c8461f414
+    expression: nodata(/Proxmox Mail Gateway by HTTP/pmg.version.raw,6h)=1
+    name: 'PMG: Version, subscription and certificate data is missing'
+    priority: INFO
+    description: Version/subscription/certificate collection stopped working.
+    tags:
+    - tag: scope
+      value: availability
+    - tag: target
+      value: pmg
+  - uuid: f5e7b6b0cb34504fa81acb7d45c5728e
+    expression: last(/Proxmox Mail Gateway by HTTP/pmg.node.uptime)<600
+    name: 'PMG: Host has been restarted (uptime < 10 minutes)'
+    priority: INFO
+    description: Uptime below 10 minutes - the PMG host was rebooted.
+    manual_close: 'YES'
+    tags:
+    - tag: scope
+      value: notice
+    - tag: target
+      value: pmg
+  - uuid: 129bf7231e235602bce8c77bc9301328
+    expression: avg(/Proxmox Mail Gateway by HTTP/pmg.node.cpu,5m)>{$PMG.CPU.PUSED.MAX.WARN}
+    name: 'PMG: High CPU utilization'
+    priority: WARNING
+    description: CPU utilization above {$PMG.CPU.PUSED.MAX.WARN}% for 5 minutes.
+    tags:
+    - tag: scope
+      value: performance
+    - tag: target
+      value: pmg
+  - uuid: 46be597f70f356cc8d07eb3a8a4ed7ff
+    expression: avg(/Proxmox Mail Gateway by HTTP/pmg.node.cpu,5m)>{$PMG.CPU.PUSED.MAX.HIGH}
+    name: 'PMG: Critical CPU utilization'
+    priority: AVERAGE
+    description: CPU utilization above {$PMG.CPU.PUSED.MAX.HIGH}% for 5 minutes.
+    tags:
+    - tag: scope
+      value: performance
+    - tag: target
+      value: pmg
+  - uuid: dd06b43e1079523eb857e3fee3e6961b
+    expression: avg(/Proxmox Mail Gateway by HTTP/pmg.node.loadavg1,5m)>last(/Proxmox Mail Gateway by HTTP/pmg.node.cpu.cores)*{$PMG.LOAD.RATIO.WARN}
+    name: 'PMG: Load average too high (relative to CPU count)'
+    priority: WARNING
+    description: 1-minute load average exceeds {$PMG.LOAD.RATIO.WARN} x CPU cores for 5 minutes.
+    tags:
+    - tag: scope
+      value: performance
+    - tag: target
+      value: pmg
+  - uuid: fdaf05d6473a50e498d0c74cad4b5c0c
+    expression: avg(/Proxmox Mail Gateway by HTTP/pmg.node.mem.pused,5m)>{$PMG.MEM.PUSED.MAX.WARN}
+    name: 'PMG: High memory utilization'
+    priority: WARNING
+    description: Memory utilization above {$PMG.MEM.PUSED.MAX.WARN}% for 5 minutes.
+    tags:
+    - tag: scope
+      value: performance
+    - tag: target
+      value: pmg
+  - uuid: d0698c294ce15f8190649d03fafe1b51
+    expression: avg(/Proxmox Mail Gateway by HTTP/pmg.node.mem.pused,5m)>{$PMG.MEM.PUSED.MAX.HIGH}
+    name: 'PMG: Critical memory utilization'
+    priority: AVERAGE
+    description: Memory utilization above {$PMG.MEM.PUSED.MAX.HIGH}% for 5 minutes.
+    tags:
+    - tag: scope
+      value: performance
+    - tag: target
+      value: pmg
+  - uuid: 644d0f7ef8ed50bd92e09c06220d7b4e
+    expression: avg(/Proxmox Mail Gateway by HTTP/pmg.node.swap.pused,15m)>{$PMG.SWAP.PUSED.MAX.WARN}
+    name: 'PMG: High swap utilization'
+    priority: WARNING
+    description: Swap usage above {$PMG.SWAP.PUSED.MAX.WARN}% for 15 minutes - the host is under memory pressure.
+    tags:
+    - tag: scope
+      value: performance
+    - tag: target
+      value: pmg
+  - uuid: a47fb26b21a05c4bbd3f9956628641f9
+    expression: avg(/Proxmox Mail Gateway by HTTP/pmg.node.rootfs.pused,5m)>{$PMG.ROOTFS.PUSED.MAX.WARN}
+    name: 'PMG: Root filesystem is running out of space'
+    priority: WARNING
+    description: Root filesystem usage above {$PMG.ROOTFS.PUSED.MAX.WARN}%. The quarantine database and mail logs grow continuously - clean the quarantine or extend the disk before the system stops accepting mail.
+    tags:
+    - tag: scope
+      value: capacity
+    - tag: target
+      value: pmg
+  - uuid: 5288ac653cce535fb0ba8036fd221310
+    expression: avg(/Proxmox Mail Gateway by HTTP/pmg.node.rootfs.pused,5m)>{$PMG.ROOTFS.PUSED.MAX.HIGH}
+    name: 'PMG: Root filesystem is critically full'
+    priority: AVERAGE
+    description: Root filesystem usage above {$PMG.ROOTFS.PUSED.MAX.HIGH}% - mail processing is about to fail.
+    tags:
+    - tag: scope
+      value: capacity
+    - tag: target
+      value: pmg
+  - uuid: 2c557c57c8bb576f9d79d9264956e418
+    expression: avg(/Proxmox Mail Gateway by HTTP/pmg.node.iowait,15m)>{$PMG.IOWAIT.MAX.WARN}
+    name: 'PMG: High disk I/O wait'
+    priority: WARNING
+    description: CPU iowait above {$PMG.IOWAIT.MAX.WARN}% for 15 minutes - the disks cannot keep up (quarantine cleanup, high mail volume or failing disk).
+    tags:
+    - tag: scope
+      value: performance
+    - tag: target
+      value: pmg
+  - uuid: eb1942ac268255389888cb7d76431b4a
+    expression: avg(/Proxmox Mail Gateway by HTTP/pmg.node.insync,5m)=0
+    name: 'PMG: Configuration database is out of sync'
+    priority: WARNING
+    description: 'The node reports insync=false: the PMG config database has not been replicated within 3 minutes.'
+    tags:
+    - tag: component
+      value: cluster
+    - tag: target
+      value: pmg
+  - uuid: cd13f4a0e9f35e48b9f80eb34b784673
+    expression: abs(avg(/Proxmox Mail Gateway by HTTP/pmg.node.timedrift,10m))>{$PMG.TIMESKEW.MAX.WARN}
+    name: 'PMG: Large clock drift between Zabbix and PMG'
+    priority: WARNING
+    description: Reported server time differs from the Zabbix clock by more than {$PMG.TIMESKEW.MAX.WARN} seconds - NTP is probably not working on the PMG host.
+    tags:
+    - tag: scope
+      value: notice
+    - tag: target
+      value: pmg
+  - uuid: efeb2fcbf22b5779b49b462d26a87974
+    expression: last(/Proxmox Mail Gateway by HTTP/pmg.node.pmgversion,#2)<>last(/Proxmox Mail Gateway by HTTP/pmg.node.pmgversion,#1)
+    name: 'PMG: PMG version has changed'
+    priority: INFO
+    description: The installed PMG version has changed (upgrade performed).
+    manual_close: 'YES'
+    tags:
+    - tag: scope
+      value: notice
+    - tag: target
+      value: pmg
+  - uuid: 245682a1fc50581a8b6893c4cfb64a18
+    expression: avg(/Proxmox Mail Gateway by HTTP/pmg.queue.deferred.messages,5m)>={$PMG.QUEUE.DEFERRED.WARN}
+    name: 'PMG: Deferred mail queue is filling up'
+    priority: WARNING
+    description: More than {$PMG.QUEUE.DEFERRED.WARN} messages are waiting in the deferred queue. Outbound mail is not being delivered - check the mail log, DNS and the receiving MTAs.
+    tags:
+    - tag: component
+      value: queue
+    - tag: target
+      value: pmg
+  - uuid: a0d8edc02f7b5ae482576c5af1055e0d
+    expression: avg(/Proxmox Mail Gateway by HTTP/pmg.queue.deferred.messages,5m)>={$PMG.QUEUE.DEFERRED.HIGH}
+    name: 'PMG: Deferred mail queue is critically full'
+    priority: AVERAGE
+    description: More than {$PMG.QUEUE.DEFERRED.HIGH} messages deferred. Mail flow is severely disrupted.
+    tags:
+    - tag: component
+      value: queue
+    - tag: target
+      value: pmg
+  - uuid: 2cb00269e98b5ea5ac04fc943a6fa290
+    expression: avg(/Proxmox Mail Gateway by HTTP/pmg.queue.deferred.oldest,10m)>{$PMG.QUEUE.OLDEST.WARN}
+    name: 'PMG: Oldest deferred message is too old'
+    priority: WARNING
+    description: A message has been sitting in the deferred queue for longer than {$PMG.QUEUE.OLDEST.WARN} seconds even though the queue may be small.
+    tags:
+    - tag: component
+      value: queue
+    - tag: target
+      value: pmg
+  - uuid: bbfa2cd8f6a45755b66322e12bd2b020
+    expression: avg(/Proxmox Mail Gateway by HTTP/pmg.queue.active.messages,5m)>{$PMG.QUEUE.ACTIVE.WARN}
+    name: 'PMG: Active queue is backing up'
+    priority: WARNING
+    description: More than {$PMG.QUEUE.ACTIVE.WARN} messages in the active queue - deliveries are not draining.
+    tags:
+    - tag: component
+      value: queue
+    - tag: target
+      value: pmg
+  - uuid: 010b3be1770f5450ae38bd6bdfc7c468
+    expression: avg(/Proxmox Mail Gateway by HTTP/pmg.queue.hold.messages,10m)>{$PMG.QUEUE.HOLD.WARN}
+    name: 'PMG: Messages are waiting in the hold queue'
+    priority: WARNING
+    description: More than {$PMG.QUEUE.HOLD.WARN} messages parked in the hold queue. Held mail must be released or deleted manually.
+    tags:
+    - tag: component
+      value: queue
+    - tag: target
+      value: pmg
+  - uuid: 19f3ac1b711151fc91dd2b8d067c93a5
+    expression: avg(/Proxmox Mail Gateway by HTTP/pmg.queue.total,10m)>{$PMG.QUEUE.TOTAL.WARN}
+    name: 'PMG: Total mail queue is too large'
+    priority: WARNING
+    description: More than {$PMG.QUEUE.TOTAL.WARN} messages queued in total.
+    tags:
+    - tag: component
+      value: queue
+    - tag: target
+      value: pmg
+  - uuid: cc8ef85eeb005356b46737f11942d779
+    expression: last(/Proxmox Mail Gateway by HTTP/pmg.mail.virus.count)>0
+    name: 'PMG: Virus detected in the last hour'
+    priority: WARNING
+    description: At least one mail containing a virus was detected in the last hour. Check pmg.mail.virus.names for the detected malware.
+    manual_close: 'YES'
+    tags:
+    - tag: component
+      value: mail
+    - tag: target
+      value: pmg
+  - uuid: d4407a5b72985e30be68d01706d15794
+    expression: last(/Proxmox Mail Gateway by HTTP/pmg.pkg.updates)>0
+    name: 'PMG: Package updates are available'
+    priority: INFO
+    description: Pending package upgrades are reported by the API (the apt package cache must be refreshed on the PMG host for the list to be current).
+    manual_close: 'YES'
+    tags:
+    - tag: scope
+      value: notice
+    - tag: target
+      value: pmg
+  - uuid: 3d7fcbcdb7b15a7196a6db855b2f7b24
+    expression: last(/Proxmox Mail Gateway by HTTP/pmg.cert.days)<{$PMG.CERT.EXPIRY.WARN} and last(/Proxmox Mail Gateway by HTTP/pmg.cert.days)>=0
+    name: 'PMG: Node certificate expires soon'
+    priority: WARNING
+    description: The node certificate that expires next is valid for less than {$PMG.CERT.EXPIRY.WARN} days.
+    tags:
+    - tag: scope
+      value: security
+    - tag: target
+      value: pmg
+  - uuid: 19fa8f5c179a5435b53336cd1e30b947
+    expression: last(/Proxmox Mail Gateway by HTTP/pmg.cert.days)<{$PMG.CERT.EXPIRY.HIGH}
+    name: 'PMG: Node certificate has expired or expires imminently'
+    priority: AVERAGE
+    description: The node certificate that expires next is valid for less than {$PMG.CERT.EXPIRY.HIGH} days (or has already expired). Browsers and mail flows using TLS verification will fail.
+    tags:
+    - tag: scope
+      value: security
+    - tag: target
+      value: pmg
+  - uuid: cbac54f1bdeb5a098ba1535c63bf14c6
+    expression: last(/Proxmox Mail Gateway by HTTP/pmg.subscription.status)="notfound"
+    name: 'PMG: No subscription found'
+    priority: INFO
+    description: The PMG node reports subscription status "notfound". Monitoring works without a subscription; this is informational only.
+    manual_close: 'YES'
+    tags:
+    - tag: scope
+      value: notice
+    - tag: target
+      value: pmg
+  graphs:
+  - uuid: 45ad9c4748105e6080196f2c31dd8f2c
+    name: 'PMG: Mail queue size'
+    ymin_type: FIXED
+    ymin_value: '0'
+    graph_items:
+    - sortorder: '0'
+      color: 1A7C11
+      item:
+        host: Proxmox Mail Gateway by HTTP
+        key: pmg.queue.total
+    - sortorder: '1'
+      color: F63100
+      item:
+        host: Proxmox Mail Gateway by HTTP
+        key: pmg.queue.deferred.messages
+    - sortorder: '2'
+      color: 2774A4
+      item:
+        host: Proxmox Mail Gateway by HTTP
+        key: pmg.queue.active.messages
+    - sortorder: '3'
+      color: FFD86F
+      item:
+        host: Proxmox Mail Gateway by HTTP
+        key: pmg.queue.incoming.messages
+    - sortorder: '4'
+      color: 9E25FB
+      item:
+        host: Proxmox Mail Gateway by HTTP
+        key: pmg.queue.hold.messages
+  - uuid: a0351c303eb151a08fef16d8b3fe3095
+    name: 'PMG: Mail flow (messages per hour)'
+    ymin_type: FIXED
+    ymin_value: '0'
+    graph_items:
+    - sortorder: '0'
+      color: 1A7C11
+      item:
+        host: Proxmox Mail Gateway by HTTP
+        key: pmg.mail.count.in
+    - sortorder: '1'
+      color: 2774A4
+      item:
+        host: Proxmox Mail Gateway by HTTP
+        key: pmg.mail.count.out
+    - sortorder: '2'
+      color: F63100
+      item:
+        host: Proxmox Mail Gateway by HTTP
+        key: pmg.mail.spam.in
+    - sortorder: '3'
+      color: 9E25FB
+      item:
+        host: Proxmox Mail Gateway by HTTP
+        key: pmg.mail.virus.in
+  - uuid: 3ac02e465be15443bedaa3c916d7edf8
+    name: 'PMG: Mail traffic (bytes per hour)'
+    ymin_type: FIXED
+    ymin_value: '0'
+    graph_items:
+    - sortorder: '0'
+      color: 1A7C11
+      item:
+        host: Proxmox Mail Gateway by HTTP
+        key: pmg.mail.bytes.in
+    - sortorder: '1'
+      color: 2774A4
+      item:
+        host: Proxmox Mail Gateway by HTTP
+        key: pmg.mail.bytes.out
+  - uuid: 624eb07e2b5657e2b4072d2a4b37527b
+    name: 'PMG: Mail flow (5 minutes)'
+    ymin_type: FIXED
+    ymin_value: '0'
+    graph_items:
+    - sortorder: '0'
+      color: 1A7C11
+      item:
+        host: Proxmox Mail Gateway by HTTP
+        key: pmg.mail.count.in.5m
+    - sortorder: '1'
+      color: 2774A4
+      item:
+        host: Proxmox Mail Gateway by HTTP
+        key: pmg.mail.count.out.5m
+    - sortorder: '2'
+      color: F63100
+      item:
+        host: Proxmox Mail Gateway by HTTP
+        key: pmg.mail.spam.in.5m
+  - uuid: 00a0221cd31854af94489542a7726634
+    name: 'PMG: System utilization'
+    ymin_type: FIXED
+    ymin_value: '0'
+    ymax_type: FIXED
+    ymax_value: '100'
+    graph_items:
+    - sortorder: '0'
+      color: 1A7C11
+      item:
+        host: Proxmox Mail Gateway by HTTP
+        key: pmg.node.cpu
+    - sortorder: '1'
+      color: 2774A4
+      item:
+        host: Proxmox Mail Gateway by HTTP
+        key: pmg.node.mem.pused
+    - sortorder: '2'
+      color: F63100
+      item:
+        host: Proxmox Mail Gateway by HTTP
+        key: pmg.node.iowait
+  - uuid: f962b4e53b225fa88cca9d3a25d7f0a3
+    name: 'PMG: Deferred queue age'
+    ymin_type: FIXED
+    ymin_value: '0'
+    graph_items:
+    - sortorder: '0'
+      color: F63100
+      item:
+        host: Proxmox Mail Gateway by HTTP
+        key: pmg.queue.deferred.oldest
