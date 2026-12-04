@@ -1,0 +1,1886 @@
+zabbix_export:
+  version: '7.4'
+  template_groups:
+  - uuid: 6be8da7053ed5b798407038992c5752a
+    name: Templates/Applications
+  templates:
+  - uuid: 56def74849bc547c829f44eb8ff51310
+    template: Proxmox Mail Gateway by HTTP
+    name: Proxmox Mail Gateway by HTTP
+    description: |-
+      Complete monitoring of Proxmox Mail Gateway (tested with PMG 9.1.6) via the REST API only - no agent, no SSH, no changes on the PMG host itself.
+
+      Monitors: mail queue (deferred/active/incoming/hold, message counts, oldest message age), node health (CPU, memory, swap, load, root filesystem, uptime, config DB sync, clock drift), systemd services (discovered, including pmg-smtp-filter, postfix, pmgpolicy), cluster nodes (discovered), mail statistics (received/sent/spam/virus/greylist/SPF/RBL/bounces/bytes per hour and 5 minutes, average filter processing time), PMG version, available package updates, subscription status and certificate expiry.
+
+      How it works: five master items of type "Script" authenticate against POST /api2/json/access/ticket with {$PMG.USER}/{$PMG.PASSWORD} and call the read-only PMG REST API with the returned auth cookie; all metrics are dependent items using JSONPath preprocessing. The node name is auto-detected.
+
+      Requirements: Zabbix 7.4+ (script items + HttpRequest), a PMG user with the "audit" role, network access from Zabbix server/proxy to the PMG REST API port (default 8006). See the README in the repository for full setup and metric documentation.
+    groups:
+    - name: Templates/Applications
+    macros:
+    - macro: '{$PMG.URL}'
+      value: https://pmg.example.com:8006
+      description: Base URL of the PMG REST API (host or VIP, incl. port).
+    - macro: '{$PMG.USER}'
+      value: monitoring@pam
+      description: PMG API user (realm @pam). The "audit" role is sufficient for all metrics collected by this template.
+    - macro: '{$PMG.PASSWORD}'
+      type: SECRET_TEXT
+      description: Password of the PMG API user (set as secret text).
+    - macro: '{$PMG.NODE}'
+      description: 'Optional: override the node name used for node-scoped API calls. Leave empty to auto-detect (recommended).'
+    - macro: '{$PMG.SERVICE.IGNORE}'
+      value: ^(pmg-hourly|pmg-daily|pmgreport|pmgspamreport)$
+      description: Regex of discovered services for which no "not running" triggers are created (one-shot systemd jobs).
+    - macro: '{$PMG.QUEUE.DEFERRED.WARN}'
+      value: '100'
+      description: Deferred queue messages for WARNING trigger.
+    - macro: '{$PMG.QUEUE.DEFERRED.HIGH}'
+      value: '500'
+      description: Deferred queue messages for AVERAGE trigger.
+    - macro: '{$PMG.QUEUE.TOTAL.WARN}'
+      value: '500'
+      description: Total queued messages for WARNING trigger.
+    - macro: '{$PMG.QUEUE.ACTIVE.WARN}'
+      value: '200'
+      description: Active queue messages for WARNING trigger.
+    - macro: '{$PMG.QUEUE.HOLD.WARN}'
+      value: '0'
+      description: Hold queue messages for WARNING trigger (0 = any held mail).
+    - macro: '{$PMG.QUEUE.OLDEST.WARN}'
+      value: '86400'
+      description: Age of the oldest deferred message (seconds) for WARNING trigger.
+    - macro: '{$PMG.CPU.PUSED.MAX.WARN}'
+      value: '90'
+      description: CPU utilization % for WARNING trigger.
+    - macro: '{$PMG.CPU.PUSED.MAX.HIGH}'
+      value: '95'
+      description: CPU utilization % for AVERAGE trigger.
+    - macro: '{$PMG.LOAD.RATIO.WARN}'
+      value: '2'
+      description: Load average limit as a multiple of CPU cores.
+    - macro: '{$PMG.MEM.PUSED.MAX.WARN}'
+      value: '90'
+      description: Memory utilization % for WARNING trigger.
+    - macro: '{$PMG.MEM.PUSED.MAX.HIGH}'
+      value: '95'
+      description: Memory utilization % for AVERAGE trigger.
+    - macro: '{$PMG.SWAP.PUSED.MAX.WARN}'
+      value: '50'
+      description: Swap utilization % for WARNING trigger.
+    - macro: '{$PMG.ROOTFS.PUSED.MAX.WARN}'
+      value: '85'
+      description: Root filesystem usage % for WARNING trigger.
+    - macro: '{$PMG.ROOTFS.PUSED.MAX.HIGH}'
+      value: '95'
+      description: Root filesystem usage % for AVERAGE trigger.
+    - macro: '{$PMG.IOWAIT.MAX.WARN}'
+      value: '30'
+      description: CPU iowait % for WARNING trigger.
+    - macro: '{$PMG.TIMESKEW.MAX.WARN}'
+      value: '300'
+      description: Maximum acceptable clock drift between Zabbix and PMG (seconds).
+    - macro: '{$PMG.CERT.EXPIRY.WARN}'
+      value: '21'
+      description: Days before certificate expiry for WARNING trigger.
+    - macro: '{$PMG.CERT.EXPIRY.HIGH}'
+      value: '7'
+      description: Days before certificate expiry for AVERAGE trigger.
+    valuemaps:
+    - uuid: 69b4af76ecd459c095244a8527bff229
+      name: 'PMG: Config DB sync'
+      mappings:
+      - value: '0'
+        newvalue: Out of sync
+      - value: '1'
+        newvalue: In sync
+    items:
+    - uuid: 9a399902998e5cd5b4f61188febb5004
+      type: SCRIPT
+      value_type: TEXT
+      history: 1d
+      delay: 1m
+      timeout: 30s
+      params: |-
+        var p = JSON.parse(value);
+        var base = String(p.url || '').replace(/\/+$/, '');
+        if (base.indexOf('://') === -1) { base = 'https://' + base; }
+        var req = new HttpRequest();
+        req.addHeader('Content-Type: application/x-www-form-urlencoded');
+        var resp = req.post(base + '/api2/json/access/ticket',
+            'username=' + encodeURIComponent(p.user) + '&password=' + encodeURIComponent(p.password));
+        if (req.getStatus() !== 200) {
+            throw 'PMG: login failed, HTTP status ' + req.getStatus();
+        }
+        var login = JSON.parse(resp).data;
+        if (!login || !login.ticket) {
+            throw 'PMG: login failed, no ticket in response';
+        }
+        req.clearHeader();
+        req.addHeader('Cookie: PMGAuthCookie=' + login.ticket);
+        var nodes = JSON.parse(req.get(base + '/api2/json/nodes')).data || [];
+        var node = String(p.node || '') || (nodes[0] ? nodes[0].node : '');
+        if (!node) {
+            throw 'PMG: could not determine local node name';
+        }
+        var now = Math.round(Date.now() / 1000);
+        function pct(a, b) {
+            return (b && b > 0) ? Math.round(a / b * 10000) / 100 : 0;
+        }
+        var queues = ['deferred', 'active', 'incoming', 'hold'];
+        var res = { node: node };
+        var total_msgs = 0, total_recips = 0, total_bytes = 0;
+        for (var i = 0; i < queues.length; i++) {
+            var q = queues[i];
+            var entries = [], total = -1;
+            try {
+                var obj = JSON.parse(req.get(base + '/api2/json/nodes/' + node +
+                    '/postfix/queue/' + q + '?limit=100000'));
+                entries = obj.data || [];
+                if (obj.total !== undefined && obj.total !== null) { total = Number(obj.total); }
+                else { total = entries.length; }
+            } catch (e) {
+                entries = [];
+                total = -1;
+            }
+            var seen = {}, msgs = 0, bytes = 0, oldest = 0;
+            for (var j = 0; j < entries.length; j++) {
+                var e = entries[j];
+                var qid = String(e.queue_id || j);
+                if (!seen[qid]) {
+                    seen[qid] = 1;
+                    msgs++;
+                    bytes += Number(e.message_size) || 0;
+                }
+                var at = Number(e.arrival_time) || 0;
+                if (at > 0 && (oldest === 0 || at < oldest)) { oldest = at; }
+            }
+            var block = { recipients: total, messages: msgs, bytes: bytes };
+            if (oldest > 0) { block.oldest_age = Math.max(0, now - oldest); }
+            if (total < 0) { block.error = 1; } else { total_recips += total; }
+            total_msgs += msgs;
+            total_bytes += bytes;
+            res[q] = block;
+        }
+        res.total_messages = total_msgs;
+        res.total_recipients = total_recips;
+        res.total_bytes = total_bytes;
+        return JSON.stringify(res);
+      parameters:
+      - name: url
+        value: '{$PMG.URL}'
+      - name: user
+        value: '{$PMG.USER}'
+      - name: password
+        value: '{$PMG.PASSWORD}'
+      - name: node
+        value: '{$PMG.NODE}'
+      name: 'PMG: Get mail queue sizes'
+      key: pmg.queue.raw
+      description: 'Collects Postfix queue statistics via GET /nodes/{node}/postfix/queue/{deferred,active,incoming,hold}. Login to the REST API is performed once per collection. Do not disable this item: all queue metrics are derived from it.'
+    - uuid: a013d017d29b557e9c1d1d9ec2f585c4
+      type: SCRIPT
+      value_type: TEXT
+      history: 1d
+      delay: 2m
+      timeout: 30s
+      params: |-
+        var p = JSON.parse(value);
+        var base = String(p.url || '').replace(/\/+$/, '');
+        if (base.indexOf('://') === -1) { base = 'https://' + base; }
+        var req = new HttpRequest();
+        req.addHeader('Content-Type: application/x-www-form-urlencoded');
+        var resp = req.post(base + '/api2/json/access/ticket',
+            'username=' + encodeURIComponent(p.user) + '&password=' + encodeURIComponent(p.password));
+        if (req.getStatus() !== 200) {
+            throw 'PMG: login failed, HTTP status ' + req.getStatus();
+        }
+        var login = JSON.parse(resp).data;
+        if (!login || !login.ticket) {
+            throw 'PMG: login failed, no ticket in response';
+        }
+        req.clearHeader();
+        req.addHeader('Cookie: PMGAuthCookie=' + login.ticket);
+        var nodes = JSON.parse(req.get(base + '/api2/json/nodes')).data || [];
+        var node = String(p.node || '') || (nodes[0] ? nodes[0].node : '');
+        if (!node) {
+            throw 'PMG: could not determine local node name';
+        }
+        var now = Math.round(Date.now() / 1000);
+        function pct(a, b) {
+            return (b && b > 0) ? Math.round(a / b * 10000) / 100 : 0;
+        }
+        var status = JSON.parse(req.get(base + '/api2/json/nodes/' + node + '/status')).data || {};
+        var services = JSON.parse(req.get(base + '/api2/json/nodes/' + node + '/services')).data || [];
+        status.node = node;
+        status.timedrift = status.time ? (now - Number(status.time)) : 0;
+        status.cpu_pused = Math.round((Number(status.cpu) || 0) * 10000) / 100;
+        status.wait_pused = Math.round((Number(status.wait) || 0) * 10000) / 100;
+        status.insync_num = status.insync ? 1 : 0;
+        if (!status.memory) { status.memory = {}; }
+        if (!status.swap) { status.swap = {}; }
+        if (!status.rootfs) { status.rootfs = {}; }
+        status.memory.pused = pct(Number(status.memory.used), Number(status.memory.total));
+        status.swap.pused = pct(Number(status.swap.used), Number(status.swap.total));
+        status.rootfs.pused = pct(Number(status.rootfs.used), Number(status.rootfs.total));
+        var ignore = null;
+        try { ignore = p.ignore ? new RegExp(p.ignore) : null; } catch (e) { ignore = null; }
+        for (var i = 0; i < services.length; i++) {
+            var s = services[i];
+            var st = String(s.ActiveState || 'unknown');
+            s.state_norm = (st === 'active') ? 'running' : (st === 'failed' ? 'failed' : 'stopped');
+            s.oneshot = (ignore && ignore.test(String(s.service))) ? '1' : '0';
+        }
+        return JSON.stringify({ node: node, status: status, services: services });
+      parameters:
+      - name: url
+        value: '{$PMG.URL}'
+      - name: user
+        value: '{$PMG.USER}'
+      - name: password
+        value: '{$PMG.PASSWORD}'
+      - name: node
+        value: '{$PMG.NODE}'
+      - name: ignore
+        value: '{$PMG.SERVICE.IGNORE}'
+      name: 'PMG: Get node status and services'
+      key: pmg.node.raw
+      description: 'Collects node health via GET /nodes/{node}/status and the systemd service list via GET /nodes/{node}/services. Do not disable this item: all node metrics and service discovery are derived from it.'
+    - uuid: 6d9187dc2bbc52b8ab75865c61f9e59d
+      type: SCRIPT
+      value_type: TEXT
+      history: 1d
+      delay: 2m
+      timeout: 30s
+      params: |-
+        var p = JSON.parse(value);
+        var base = String(p.url || '').replace(/\/+$/, '');
+        if (base.indexOf('://') === -1) { base = 'https://' + base; }
+        var req = new HttpRequest();
+        req.addHeader('Content-Type: application/x-www-form-urlencoded');
+        var resp = req.post(base + '/api2/json/access/ticket',
+            'username=' + encodeURIComponent(p.user) + '&password=' + encodeURIComponent(p.password));
+        if (req.getStatus() !== 200) {
+            throw 'PMG: login failed, HTTP status ' + req.getStatus();
+        }
+        var login = JSON.parse(resp).data;
+        if (!login || !login.ticket) {
+            throw 'PMG: login failed, no ticket in response';
+        }
+        req.clearHeader();
+        req.addHeader('Cookie: PMGAuthCookie=' + login.ticket);
+        var nodes = JSON.parse(req.get(base + '/api2/json/nodes')).data || [];
+        var node = String(p.node || '') || (nodes[0] ? nodes[0].node : '');
+        if (!node) {
+            throw 'PMG: could not determine local node name';
+        }
+        var now = Math.round(Date.now() / 1000);
+        function pct(a, b) {
+            return (b && b > 0) ? Math.round(a / b * 10000) / 100 : 0;
+        }
+        var list = JSON.parse(req.get(base + '/api2/json/cluster/status?list_single_node=true')).data || [];
+        for (var i = 0; i < list.length; i++) {
+            var n = list[i];
+            n.cpu_pused = Math.round((Number(n.cpu) || 0) * 10000) / 100;
+            n.insync_num = n.insync ? 1 : 0;
+            if (!n.memory) { n.memory = {}; }
+            n.mem_pused = pct(Number(n.memory.used), Number(n.memory.total));
+        }
+        return JSON.stringify({ nodes: list });
+      parameters:
+      - name: url
+        value: '{$PMG.URL}'
+      - name: user
+        value: '{$PMG.USER}'
+      - name: password
+        value: '{$PMG.PASSWORD}'
+      - name: node
+        value: '{$PMG.NODE}'
+      name: 'PMG: Get cluster node status'
+      key: pmg.cluster.raw
+      description: Collects the status of all cluster nodes via GET /cluster/status. On a standalone installation returns the local node (list_single_node=true).
+    - uuid: 39315cface3d5323ae985f7c0ea23ff1
+      type: SCRIPT
+      value_type: TEXT
+      history: 1d
+      delay: 5m
+      timeout: 30s
+      params: |-
+        var p = JSON.parse(value);
+        var base = String(p.url || '').replace(/\/+$/, '');
+        if (base.indexOf('://') === -1) { base = 'https://' + base; }
+        var req = new HttpRequest();
+        req.addHeader('Content-Type: application/x-www-form-urlencoded');
+        var resp = req.post(base + '/api2/json/access/ticket',
+            'username=' + encodeURIComponent(p.user) + '&password=' + encodeURIComponent(p.password));
+        if (req.getStatus() !== 200) {
+            throw 'PMG: login failed, HTTP status ' + req.getStatus();
+        }
+        var login = JSON.parse(resp).data;
+        if (!login || !login.ticket) {
+            throw 'PMG: login failed, no ticket in response';
+        }
+        req.clearHeader();
+        req.addHeader('Cookie: PMGAuthCookie=' + login.ticket);
+        var nodes = JSON.parse(req.get(base + '/api2/json/nodes')).data || [];
+        var node = String(p.node || '') || (nodes[0] ? nodes[0].node : '');
+        if (!node) {
+            throw 'PMG: could not determine local node name';
+        }
+        var now = Math.round(Date.now() / 1000);
+        function pct(a, b) {
+            return (b && b > 0) ? Math.round(a / b * 10000) / 100 : 0;
+        }
+        function numfix(o, keys) {
+            for (var k = 0; k < keys.length; k++) {
+                o[keys[k]] = Number(o[keys[k]]) || 0;
+            }
+            return o;
+        }
+        function mailStats(start, end) {
+            var o = JSON.parse(req.get(base + '/api2/json/statistics/mail?starttime=' +
+                start + '&endtime=' + end)).data || {};
+            numfix(o, ['count', 'count_in', 'count_out', 'spamcount_in', 'spamcount_out',
+                'viruscount_in', 'viruscount_out', 'junk_in', 'junk_out', 'glcount',
+                'spfcount', 'rbl_rejects', 'pregreet_rejects', 'bounces_in',
+                'bounces_out', 'bytes_in', 'bytes_out', 'avptime']);
+            o.spam_pct = o.count_in > 0 ? Math.round(o.spamcount_in / o.count_in * 10000) / 100 : 0;
+            return o;
+        }
+        var res = { node: node };
+        res.last_hour = mailStats(now - 3600, now);
+        res.last_5m = mailStats(now - 300, now);
+        var vcount = 0, vnames = [];
+        try {
+            var vir = JSON.parse(req.get(base + '/api2/json/statistics/virus?starttime=' +
+                (now - 3600) + '&endtime=' + now)).data || [];
+            for (var i = 0; i < vir.length; i++) {
+                vcount += Number(vir[i].count) || 0;
+                if (vnames.length < 10 && vir[i].name) {
+                    vnames.push(String(vir[i].name) + ' (' + (Number(vir[i].count) || 0) + ')');
+                }
+            }
+        } catch (e) {}
+        res.virus = { count: vcount, names: vnames.join(', ') };
+        return JSON.stringify(res);
+      parameters:
+      - name: url
+        value: '{$PMG.URL}'
+      - name: user
+        value: '{$PMG.USER}'
+      - name: password
+        value: '{$PMG.PASSWORD}'
+      - name: node
+        value: '{$PMG.NODE}'
+      name: 'PMG: Get mail statistics'
+      key: pmg.stats.raw
+      description: Collects mail flow statistics via GET /statistics/mail for the last hour and last 5 minutes, plus GET /statistics/virus.
+    - uuid: 7d972fa1bd95588c8fe600a69649f48f
+      type: SCRIPT
+      value_type: TEXT
+      history: 1d
+      delay: 1h
+      timeout: 30s
+      params: |-
+        var p = JSON.parse(value);
+        var base = String(p.url || '').replace(/\/+$/, '');
+        if (base.indexOf('://') === -1) { base = 'https://' + base; }
+        var req = new HttpRequest();
+        req.addHeader('Content-Type: application/x-www-form-urlencoded');
+        var resp = req.post(base + '/api2/json/access/ticket',
+            'username=' + encodeURIComponent(p.user) + '&password=' + encodeURIComponent(p.password));
+        if (req.getStatus() !== 200) {
+            throw 'PMG: login failed, HTTP status ' + req.getStatus();
+        }
+        var login = JSON.parse(resp).data;
+        if (!login || !login.ticket) {
+            throw 'PMG: login failed, no ticket in response';
+        }
+        req.clearHeader();
+        req.addHeader('Cookie: PMGAuthCookie=' + login.ticket);
+        var nodes = JSON.parse(req.get(base + '/api2/json/nodes')).data || [];
+        var node = String(p.node || '') || (nodes[0] ? nodes[0].node : '');
+        if (!node) {
+            throw 'PMG: could not determine local node name';
+        }
+        var now = Math.round(Date.now() / 1000);
+        function pct(a, b) {
+            return (b && b > 0) ? Math.round(a / b * 10000) / 100 : 0;
+        }
+        var res = { node: node };
+        var ver = JSON.parse(req.get(base + '/api2/json/version')).data || {};
+        res.version = {
+            version: String(ver.version || ''),
+            release: String(ver.release || ''),
+            repoid: String(ver.repoid || '')
+        };
+        try {
+            var sub = JSON.parse(req.get(base + '/api2/json/nodes/' + node + '/subscription')).data || {};
+            res.subscription = { status: String(sub.status || 'unknown'), level: String(sub.level || '') };
+        } catch (e) {
+            res.subscription = { status: 'unknown', level: '' };
+        }
+        var upd = [];
+        try {
+            upd = JSON.parse(req.get(base + '/api2/json/nodes/' + node + '/apt/updates')).data || [];
+        } catch (e) {}
+        res.updates_count = upd.length;
+        try {
+            var certs = JSON.parse(req.get(base + '/api2/json/nodes/' + node + '/certificates/info')).data || [];
+            var minna = -1, subject = '';
+            for (var i = 0; i < certs.length; i++) {
+                var na = Number(certs[i].notafter) || 0;
+                if (na > 0 && (minna < 0 || na < minna)) {
+                    minna = na;
+                    subject = String(certs[i].subject || '');
+                }
+            }
+            if (minna > 0) {
+                res.cert = { days: Math.floor((minna - now) / 86400), subject: subject };
+            }
+        } catch (e) {}
+        return JSON.stringify(res);
+      parameters:
+      - name: url
+        value: '{$PMG.URL}'
+      - name: user
+        value: '{$PMG.USER}'
+      - name: password
+        value: '{$PMG.PASSWORD}'
+      - name: node
+        value: '{$PMG.NODE}'
+      name: 'PMG: Get version, subscription and certificates'
+      key: pmg.version.raw
+      description: Collects GET /version, GET /nodes/{node}/subscription, GET /nodes/{node}/apt/updates and GET /nodes/{node}/certificates/info. Never updates packages or the subscription - read-only.
+    - uuid: 682be558911456cb941ddd9de09e9aa6
+      type: DEPENDENT
+      value_type: CHAR
+      master_item:
+        key: pmg.node.raw
+      name: 'PMG: Node name (auto-detected)'
+      key: pmg.node.name
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.node
+        error_handler: DISCARD_VALUE
+      history: 1d
+      description: Node name that the template uses for node-scoped API calls. It is taken from the first entry of GET /api2/json/nodes (always the local node) or from {$PMG.NODE} if set.
+    - uuid: 07be54b54f3a508eae4cd63bbd26537f
+      type: DEPENDENT
+      value_type: FLOAT
+      master_item:
+        key: pmg.node.raw
+      name: 'PMG: CPU utilization'
+      key: pmg.node.cpu
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.status.cpu_pused
+        error_handler: DISCARD_VALUE
+      units: '%'
+      description: 'Overall system CPU usage in percent (0-100). Source: status.cpu.'
+    - uuid: 323adb4531805ef3be102823ca77419c
+      type: DEPENDENT
+      value_type: FLOAT
+      master_item:
+        key: pmg.node.raw
+      name: 'PMG: CPU iowait'
+      key: pmg.node.iowait
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.status.wait_pused
+        error_handler: DISCARD_VALUE
+      units: '%'
+      description: CPU time spent waiting for I/O in percent. Sustained high iowait usually indicates disk saturation (quarantine DB, mail store).
+    - uuid: c6d05a9e638055f19440c0d3a147c24c
+      type: DEPENDENT
+      value_type: FLOAT
+      master_item:
+        key: pmg.node.raw
+      name: 'PMG: Load average (1m)'
+      key: pmg.node.loadavg1
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.status.loadavg[0]
+        error_handler: DISCARD_VALUE
+    - uuid: 1f54463ff1165fb7a7c153957104f097
+      type: DEPENDENT
+      value_type: FLOAT
+      master_item:
+        key: pmg.node.raw
+      name: 'PMG: Load average (5m)'
+      key: pmg.node.loadavg5
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.status.loadavg[1]
+        error_handler: DISCARD_VALUE
+    - uuid: dc5c0c582d94541f91774bf8bd1bc9a1
+      type: DEPENDENT
+      value_type: FLOAT
+      master_item:
+        key: pmg.node.raw
+      name: 'PMG: Load average (15m)'
+      key: pmg.node.loadavg15
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.status.loadavg[2]
+        error_handler: DISCARD_VALUE
+    - uuid: adeec890e85957fc93cdeab6cf23fcbb
+      type: DEPENDENT
+      value_type: UNSIGNED
+      master_item:
+        key: pmg.node.raw
+      name: 'PMG: CPU cores'
+      key: pmg.node.cpu.cores
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.status.cpuinfo.cpus
+        error_handler: DISCARD_VALUE
+      description: Number of logical CPU cores. Used by the load average trigger.
+    - uuid: 93779f2c807f55f785428eaad069c690
+      type: DEPENDENT
+      value_type: UNSIGNED
+      master_item:
+        key: pmg.node.raw
+      name: 'PMG: Memory used'
+      key: pmg.node.mem.used
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.status.memory.used
+        error_handler: DISCARD_VALUE
+      units: B
+    - uuid: 907b1b980e725ec3a8826897714171c8
+      type: DEPENDENT
+      value_type: UNSIGNED
+      master_item:
+        key: pmg.node.raw
+      name: 'PMG: Memory total'
+      key: pmg.node.mem.total
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.status.memory.total
+        error_handler: DISCARD_VALUE
+      units: B
+    - uuid: dc165bb4f5f652188824aabb98a0d147
+      type: DEPENDENT
+      value_type: FLOAT
+      master_item:
+        key: pmg.node.raw
+      name: 'PMG: Memory utilization'
+      key: pmg.node.mem.pused
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.status.memory.pused
+        error_handler: DISCARD_VALUE
+      units: '%'
+    - uuid: 6ea641cec01d5ef8a54cc2c29fe52ba8
+      type: DEPENDENT
+      value_type: UNSIGNED
+      master_item:
+        key: pmg.node.raw
+      name: 'PMG: Swap used'
+      key: pmg.node.swap.used
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.status.swap.used
+        error_handler: DISCARD_VALUE
+      units: B
+    - uuid: ea49dd7cbfa35b44a405c1d64f61bc61
+      type: DEPENDENT
+      value_type: UNSIGNED
+      master_item:
+        key: pmg.node.raw
+      name: 'PMG: Swap total'
+      key: pmg.node.swap.total
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.status.swap.total
+        error_handler: DISCARD_VALUE
+      units: B
+    - uuid: ce2e19b5ba565fbebb00e018bf8a6395
+      type: DEPENDENT
+      value_type: FLOAT
+      master_item:
+        key: pmg.node.raw
+      name: 'PMG: Swap utilization'
+      key: pmg.node.swap.pused
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.status.swap.pused
+        error_handler: DISCARD_VALUE
+      units: '%'
+    - uuid: bb81561a1d185aa2bdf5c33e7c1734d8
+      type: DEPENDENT
+      value_type: UNSIGNED
+      master_item:
+        key: pmg.node.raw
+      name: 'PMG: Root filesystem used'
+      key: pmg.node.rootfs.used
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.status.rootfs.used
+        error_handler: DISCARD_VALUE
+      units: B
+    - uuid: 42619a3202b654eab24dbbbbf4be3380
+      type: DEPENDENT
+      value_type: UNSIGNED
+      master_item:
+        key: pmg.node.raw
+      name: 'PMG: Root filesystem total'
+      key: pmg.node.rootfs.total
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.status.rootfs.total
+        error_handler: DISCARD_VALUE
+      units: B
+    - uuid: adb8f8db40245d2d8297792b07b79d70
+      type: DEPENDENT
+      value_type: UNSIGNED
+      master_item:
+        key: pmg.node.raw
+      name: 'PMG: Root filesystem available'
+      key: pmg.node.rootfs.avail
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.status.rootfs.avail
+        error_handler: DISCARD_VALUE
+      units: B
+    - uuid: d10bed1a71345f7da62f29c756eb35c4
+      type: DEPENDENT
+      value_type: FLOAT
+      master_item:
+        key: pmg.node.raw
+      name: 'PMG: Root filesystem utilization'
+      key: pmg.node.rootfs.pused
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.status.rootfs.pused
+        error_handler: DISCARD_VALUE
+      units: '%'
+      description: Usage of the root filesystem (/). The PMG quarantine database, mail queue and logs live here - a full disk stops mail processing.
+    - uuid: b79993596a6d525bb502bd5c5454aa24
+      type: DEPENDENT
+      value_type: UNSIGNED
+      master_item:
+        key: pmg.node.raw
+      name: 'PMG: Uptime'
+      key: pmg.node.uptime
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.status.uptime
+        error_handler: DISCARD_VALUE
+      units: uptime
+    - uuid: 110bc09acffe5af6aa5a86e33d8892e1
+      type: DEPENDENT
+      value_type: UNSIGNED
+      master_item:
+        key: pmg.node.raw
+      name: 'PMG: Config DB in sync'
+      key: pmg.node.insync
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.status.insync_num
+        error_handler: DISCARD_VALUE
+      valuemaps:
+      - name: 'PMG: Config DB sync'
+      description: 1 = the configuration database is in sync with the cluster, 0 = out of sync for more than 3 minutes (status.insync).
+    - uuid: 7a558eec812e5186a679724ecba86de0
+      type: DEPENDENT
+      value_type: FLOAT
+      master_item:
+        key: pmg.node.raw
+      name: 'PMG: Clock drift (estimated)'
+      key: pmg.node.timedrift
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.status.timedrift
+        error_handler: DISCARD_VALUE
+      units: s
+      description: Difference between the Zabbix server clock and the PMG server clock, in seconds (includes network latency; large values mean NTP is broken).
+    - uuid: 4b2296984a965ea08d3c0babbe4dbae4
+      type: DEPENDENT
+      value_type: CHAR
+      master_item:
+        key: pmg.node.raw
+      name: 'PMG: PMG version'
+      key: pmg.node.pmgversion
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.status.pmgversion
+        error_handler: DISCARD_VALUE
+      history: 7d
+      description: Installed PMG version as reported by the node, e.g. "9.1.6-1/xxxxx".
+    - uuid: ce8d16fbba275e68a5ee259df9c0b3f8
+      type: DEPENDENT
+      value_type: CHAR
+      master_item:
+        key: pmg.node.raw
+      name: 'PMG: Kernel version'
+      key: pmg.node.kversion
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.status.kversion
+        error_handler: DISCARD_VALUE
+      history: 7d
+    - uuid: d7f42e035b645add96607103bbfd1aca
+      type: DEPENDENT
+      value_type: UNSIGNED
+      master_item:
+        key: pmg.queue.raw
+      name: 'PMG: Mail queue, total messages'
+      key: pmg.queue.total
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.total_messages
+        error_handler: DISCARD_VALUE
+      description: Number of distinct messages currently queued in all Postfix queues (incoming, active, deferred, hold).
+    - uuid: cc3c35bfa00256c995ded9364ba73332
+      type: DEPENDENT
+      value_type: UNSIGNED
+      master_item:
+        key: pmg.queue.raw
+      name: 'PMG: Mail queue, total recipients'
+      key: pmg.queue.recipients
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.total_recipients
+        error_handler: DISCARD_VALUE
+      description: Number of queued (message, recipient) pairs across all queues. Higher than the message count for multi-recipient mails.
+    - uuid: 39a69e88624753d08f4b60a1e5b503c1
+      type: DEPENDENT
+      value_type: UNSIGNED
+      master_item:
+        key: pmg.queue.raw
+      name: 'PMG: Mail queue, total size'
+      key: pmg.queue.bytes
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.total_bytes
+        error_handler: DISCARD_VALUE
+      units: B
+    - uuid: 8c96996bfbb056d9a8b131f118d54eee
+      type: DEPENDENT
+      value_type: UNSIGNED
+      master_item:
+        key: pmg.queue.raw
+      name: 'PMG: Deferred queue, messages'
+      key: pmg.queue.deferred.messages
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.deferred.messages
+        error_handler: DISCARD_VALUE
+      description: 'Messages in the Postfix deferred queue: delivery to the next hop temporarily failed (remote MTA down, DNS failure, greylisting, rate limiting). A growing deferred queue is the most important mail-flow alarm.'
+    - uuid: fe5d576abf1c5acd88b603d7e7e08dd6
+      type: DEPENDENT
+      value_type: UNSIGNED
+      master_item:
+        key: pmg.queue.raw
+      name: 'PMG: Deferred queue, recipients'
+      key: pmg.queue.deferred.recipients
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.deferred.recipients
+        error_handler: DISCARD_VALUE
+    - uuid: 7d567cc4861257efa81ee1b16aa3a11a
+      type: DEPENDENT
+      value_type: UNSIGNED
+      master_item:
+        key: pmg.queue.raw
+      name: 'PMG: Deferred queue, size'
+      key: pmg.queue.deferred.bytes
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.deferred.bytes
+        error_handler: DISCARD_VALUE
+      units: B
+    - uuid: 552153bab97053798dd9e54083b067d8
+      type: DEPENDENT
+      value_type: UNSIGNED
+      master_item:
+        key: pmg.queue.raw
+      name: 'PMG: Deferred queue, age of oldest message'
+      key: pmg.queue.deferred.oldest
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.deferred.oldest_age
+        error_handler: DISCARD_VALUE
+      units: s
+      description: Seconds since the oldest currently deferred message was queued. Reveals queues that silently stop draining.
+    - uuid: 8fe54733779f59a0ba4ca4a391bf30af
+      type: DEPENDENT
+      value_type: UNSIGNED
+      master_item:
+        key: pmg.queue.raw
+      name: 'PMG: Active queue, messages'
+      key: pmg.queue.active.messages
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.active.messages
+        error_handler: DISCARD_VALUE
+      description: Messages currently being delivered. Normally small; a large active queue that does not drain points to a stalled delivery transport.
+    - uuid: 28786716afbc5bd985928786dcc18959
+      type: DEPENDENT
+      value_type: UNSIGNED
+      master_item:
+        key: pmg.queue.raw
+      name: 'PMG: Incoming queue, messages'
+      key: pmg.queue.incoming.messages
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.incoming.messages
+        error_handler: DISCARD_VALUE
+      description: Messages accepted but not yet handed to the active queue. A growing incoming queue means the mail filter cannot keep up.
+    - uuid: ed6e58bec81c54d69a10dc2db25d8df5
+      type: DEPENDENT
+      value_type: UNSIGNED
+      master_item:
+        key: pmg.queue.raw
+      name: 'PMG: Hold queue, messages'
+      key: pmg.queue.hold.messages
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.hold.messages
+        error_handler: DISCARD_VALUE
+      description: Messages parked in the hold queue (deliberately held or caught by postfix hold actions). They never leave on their own - review and flush or delete them.
+    - uuid: 798db03283e55645be733886dabd470c
+      type: DEPENDENT
+      value_type: UNSIGNED
+      master_item:
+        key: pmg.queue.raw
+      name: 'PMG: Hold queue, age of oldest message'
+      key: pmg.queue.hold.oldest
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.hold.oldest_age
+        error_handler: DISCARD_VALUE
+      units: s
+    - uuid: 64f7552050255527b2ccfa7a6f088832
+      type: DEPENDENT
+      value_type: UNSIGNED
+      master_item:
+        key: pmg.stats.raw
+      name: 'PMG: Mails processed (1h)'
+      key: pmg.mail.count
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.last_hour.count
+        error_handler: DISCARD_VALUE
+      description: Incoming + outgoing mails processed in the last hour (statistics/mail).
+    - uuid: a277eb313ccf5e55abe12c55f0313d2e
+      type: DEPENDENT
+      value_type: UNSIGNED
+      master_item:
+        key: pmg.stats.raw
+      name: 'PMG: Mails received (1h)'
+      key: pmg.mail.count.in
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.last_hour.count_in
+        error_handler: DISCARD_VALUE
+    - uuid: 86dd537dd67958d6b68ed2f355fdd4a0
+      type: DEPENDENT
+      value_type: UNSIGNED
+      master_item:
+        key: pmg.stats.raw
+      name: 'PMG: Mails sent (1h)'
+      key: pmg.mail.count.out
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.last_hour.count_out
+        error_handler: DISCARD_VALUE
+    - uuid: 2ca10bd140a65febaeab72803b0ca7a4
+      type: DEPENDENT
+      value_type: UNSIGNED
+      master_item:
+        key: pmg.stats.raw
+      name: 'PMG: Spam rejected (1h)'
+      key: pmg.mail.spam.in
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.last_hour.spamcount_in
+        error_handler: DISCARD_VALUE
+      description: Incoming mails rejected by spam rules (incl. greylist/SPF/RBL/pregreet rejects).
+    - uuid: 0502180a45175bc48772a9702b739f3a
+      type: DEPENDENT
+      value_type: FLOAT
+      master_item:
+        key: pmg.stats.raw
+      name: 'PMG: Incoming junk ratio'
+      key: pmg.mail.spam.pct
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.last_hour.spam_pct
+        error_handler: DISCARD_VALUE
+      units: '%'
+      description: Rejected spam as a percentage of all incoming mail in the last hour.
+    - uuid: 07d803ec28f953a0bff6208e7463a0f7
+      type: DEPENDENT
+      value_type: UNSIGNED
+      master_item:
+        key: pmg.stats.raw
+      name: 'PMG: Virus mails (1h)'
+      key: pmg.mail.virus.in
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.last_hour.viruscount_in
+        error_handler: DISCARD_VALUE
+    - uuid: e9e266cc1d665b268188f1d4cb25dca1
+      type: DEPENDENT
+      value_type: UNSIGNED
+      master_item:
+        key: pmg.stats.raw
+      name: 'PMG: Virus detections (1h, total)'
+      key: pmg.mail.virus.count
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.virus.count
+        error_handler: DISCARD_VALUE
+      description: Total detections from GET /statistics/virus for the last hour.
+    - uuid: ca362741b2365d7e9169417c06f21d78
+      type: DEPENDENT
+      value_type: CHAR
+      master_item:
+        key: pmg.stats.raw
+      name: 'PMG: Virus names (1h)'
+      key: pmg.mail.virus.names
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.virus.names
+        error_handler: DISCARD_VALUE
+      history: 7d
+    - uuid: 933b390765c9599c8b13a92dfc25939e
+      type: DEPENDENT
+      value_type: UNSIGNED
+      master_item:
+        key: pmg.stats.raw
+      name: 'PMG: Junk mails in (1h)'
+      key: pmg.mail.junk.in
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.last_hour.junk_in
+        error_handler: DISCARD_VALUE
+      description: viruscount_in + spamcount_in + glcount + spfcount + rbl_rejects + pregreet_rejects.
+    - uuid: 537d469494f3569abc7144ba640cc499
+      type: DEPENDENT
+      value_type: UNSIGNED
+      master_item:
+        key: pmg.stats.raw
+      name: 'PMG: Greylisted mails (1h)'
+      key: pmg.mail.gl
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.last_hour.glcount
+        error_handler: DISCARD_VALUE
+    - uuid: d61c7924b2455ba8aef5c47aef305a6d
+      type: DEPENDENT
+      value_type: UNSIGNED
+      master_item:
+        key: pmg.stats.raw
+      name: 'PMG: SPF rejects (1h)'
+      key: pmg.mail.spf
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.last_hour.spfcount
+        error_handler: DISCARD_VALUE
+    - uuid: a4bdd39092fd5dbb9c931f43ac1b1a59
+      type: DEPENDENT
+      value_type: UNSIGNED
+      master_item:
+        key: pmg.stats.raw
+      name: 'PMG: RBL rejects (1h)'
+      key: pmg.mail.rbl
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.last_hour.rbl_rejects
+        error_handler: DISCARD_VALUE
+    - uuid: 54e6cde10c365c3aab3c41ee66efbc77
+      type: DEPENDENT
+      value_type: UNSIGNED
+      master_item:
+        key: pmg.stats.raw
+      name: 'PMG: PREGREET rejects (1h)'
+      key: pmg.mail.pregreet
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.last_hour.pregreet_rejects
+        error_handler: DISCARD_VALUE
+    - uuid: 5213cb9b46e159afbe79b7b6d148acb5
+      type: DEPENDENT
+      value_type: UNSIGNED
+      master_item:
+        key: pmg.stats.raw
+      name: 'PMG: Bounces in (1h)'
+      key: pmg.mail.bounces.in
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.last_hour.bounces_in
+        error_handler: DISCARD_VALUE
+    - uuid: 546a6bf5f8335db5b0045b89a7b1e4b5
+      type: DEPENDENT
+      value_type: UNSIGNED
+      master_item:
+        key: pmg.stats.raw
+      name: 'PMG: Bounces out (1h)'
+      key: pmg.mail.bounces.out
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.last_hour.bounces_out
+        error_handler: DISCARD_VALUE
+    - uuid: a8066d15afc8535da795b709dc98b5a0
+      type: DEPENDENT
+      value_type: UNSIGNED
+      master_item:
+        key: pmg.stats.raw
+      name: 'PMG: Traffic in (1h)'
+      key: pmg.mail.bytes.in
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.last_hour.bytes_in
+        error_handler: DISCARD_VALUE
+      units: B
+    - uuid: 54fc47866c8f51df800ed48c51697de7
+      type: DEPENDENT
+      value_type: UNSIGNED
+      master_item:
+        key: pmg.stats.raw
+      name: 'PMG: Traffic out (1h)'
+      key: pmg.mail.bytes.out
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.last_hour.bytes_out
+        error_handler: DISCARD_VALUE
+      units: B
+    - uuid: 4ccf96d8f6bd5b3bbee23e9f09de9ac2
+      type: DEPENDENT
+      value_type: FLOAT
+      master_item:
+        key: pmg.stats.raw
+      name: 'PMG: Average mail processing time (1h)'
+      key: pmg.mail.avptime
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.last_hour.avptime
+        error_handler: DISCARD_VALUE
+      units: s
+      description: Average time a mail spends inside the PMG filter pipeline. Rising values indicate an overloaded pmg-smtp-filter.
+    - uuid: 62c963f5d3ac5dac9e3cc4e56376d084
+      type: DEPENDENT
+      value_type: UNSIGNED
+      master_item:
+        key: pmg.stats.raw
+      name: 'PMG: Mails received (5m)'
+      key: pmg.mail.count.in.5m
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.last_5m.count_in
+        error_handler: DISCARD_VALUE
+      description: Incoming mails in the last 5 minutes - near-real-time mail flow.
+    - uuid: 72739f4aa023568b8ebd65e1111c9a6c
+      type: DEPENDENT
+      value_type: UNSIGNED
+      master_item:
+        key: pmg.stats.raw
+      name: 'PMG: Mails sent (5m)'
+      key: pmg.mail.count.out.5m
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.last_5m.count_out
+        error_handler: DISCARD_VALUE
+    - uuid: fb4b578b80c55a75b41f7aeac517a6b8
+      type: DEPENDENT
+      value_type: UNSIGNED
+      master_item:
+        key: pmg.stats.raw
+      name: 'PMG: Spam rejected (5m)'
+      key: pmg.mail.spam.in.5m
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.last_5m.spamcount_in
+        error_handler: DISCARD_VALUE
+    - uuid: 8a8d95caec14582192a1bdb153107fbf
+      type: DEPENDENT
+      value_type: UNSIGNED
+      master_item:
+        key: pmg.stats.raw
+      name: 'PMG: Traffic in (5m)'
+      key: pmg.mail.bytes.in.5m
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.last_5m.bytes_in
+        error_handler: DISCARD_VALUE
+      units: B
+    - uuid: 257e5d950d845df3ae9c7eb888f5ef4a
+      type: DEPENDENT
+      value_type: CHAR
+      master_item:
+        key: pmg.version.raw
+      name: 'PMG: API version'
+      key: pmg.version
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.version.version
+        error_handler: DISCARD_VALUE
+      history: 7d
+      description: Full pmg-api package version, e.g. 9.1.6-1.
+    - uuid: 04886e4684a457cca2f174deb69c6680
+      type: DEPENDENT
+      value_type: CHAR
+      master_item:
+        key: pmg.version.raw
+      name: 'PMG: API release'
+      key: pmg.release
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.version.release
+        error_handler: DISCARD_VALUE
+      history: 7d
+      description: Release series, e.g. 9.1.
+    - uuid: 787a74257c995a85b2462ff50f72e500
+      type: DEPENDENT
+      value_type: CHAR
+      master_item:
+        key: pmg.version.raw
+      name: 'PMG: Repository ID (build)'
+      key: pmg.repoid
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.version.repoid
+        error_handler: DISCARD_VALUE
+      history: 7d
+    - uuid: 0d31132863ec51eb8eaadab61a5e4129
+      type: DEPENDENT
+      value_type: CHAR
+      master_item:
+        key: pmg.version.raw
+      name: 'PMG: Subscription status'
+      key: pmg.subscription.status
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.subscription.status
+        error_handler: DISCARD_VALUE
+      history: 7d
+      description: active / notfound / new / invalid - from GET /nodes/{node}/subscription.
+    - uuid: fa970bc6c5cd5b2ca5a66f40c40fb6be
+      type: DEPENDENT
+      value_type: CHAR
+      master_item:
+        key: pmg.version.raw
+      name: 'PMG: Subscription level'
+      key: pmg.subscription.level
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.subscription.level
+        error_handler: DISCARD_VALUE
+      history: 7d
+    - uuid: 8aa1c5e687cd562f9746cb8e7b63679d
+      type: DEPENDENT
+      value_type: UNSIGNED
+      master_item:
+        key: pmg.version.raw
+      name: 'PMG: Available package updates'
+      key: pmg.pkg.updates
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.updates_count
+        error_handler: DISCARD_VALUE
+      description: Number of packages with available upgrades (GET /nodes/{node}/apt/updates). Counts the cached apt list - run "apt update" on the node to refresh it.
+    - uuid: 927e4e44c3c2523aae694a5050696b6a
+      type: DEPENDENT
+      value_type: FLOAT
+      master_item:
+        key: pmg.version.raw
+      name: 'PMG: Certificate, days until expiry'
+      key: pmg.cert.days
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.cert.days
+        error_handler: DISCARD_VALUE
+      units: d
+      description: Days until the node certificate that expires next becomes invalid (GET /nodes/{node}/certificates/info). Missing if the API returns no certificate data.
+    - uuid: a0ae740d897e569f8ebf5b92974ac73c
+      type: DEPENDENT
+      value_type: CHAR
+      master_item:
+        key: pmg.version.raw
+      name: 'PMG: Certificate, subject'
+      key: pmg.cert.subject
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.cert.subject
+        error_handler: DISCARD_VALUE
+      history: 7d
+    discovery_rules:
+    - uuid: f9ef4d6ac8a3564a8217f8f14e6b96b7
+      type: DEPENDENT
+      lifetime: 30d
+      master_item:
+        key: pmg.node.raw
+      preprocessing:
+      - type: JAVASCRIPT
+        parameters:
+        - |-
+          var d = JSON.parse(value);
+          var out = [];
+          for (var i = 0; i < d.services.length; i++) {
+              var s = d.services[i];
+              out.push({
+                  '{#SERVICE}': String(s.service),
+                  '{#SERVICE.NAME}': String(s.name || s.service),
+                  '{#SERVICE.DESC}': String(s.desc || ''),
+                  '{#SERVICE.ONESHOOT}': String(s.oneshot || '0')
+              });
+          }
+          return JSON.stringify(out);
+      item_prototypes:
+      - uuid: 8ba3d1cced40538789ce8c014a18c48b
+        type: DEPENDENT
+        value_type: CHAR
+        history: 7d
+        master_item:
+          key: pmg.node.raw
+        preprocessing:
+        - type: JSONPATH
+          parameters:
+          - $.services[?(@.service=='{#SERVICE}')].state_norm
+          error_handler: DISCARD_VALUE
+        description: 'Normalized systemd state: running / stopped / failed. Source: ActiveState of GET /nodes/{node}/services.'
+        name: 'PMG: Service {#SERVICE.NAME} state'
+        key: pmg.service.state[{#SERVICE}]
+      trigger_prototypes:
+      - uuid: 57b65a27b7ca5bcb8fdf866def917fa3
+        expression: last(/Proxmox Mail Gateway by HTTP/pmg.service.state[{#SERVICE}])<>"running" and "{#SERVICE.ONESHOOT}"="0"
+        name: 'PMG: Service {#SERVICE.NAME} ({#SERVICE}) is not running'
+        priority: HIGH
+        description: Systemd reports the service as inactive or failed. Mail processing stops if postfix, pmg-smtp-filter or pmgpolicy are affected. One-shot services ({$PMG.SERVICE.IGNORE}) do not trigger.
+        tags:
+        - tag: component
+          value: service
+        - tag: target
+          value: pmg
+      description: Discovers all PMG systemd services reported by GET /nodes/{node}/services. Trigger creation is skipped for services matching {$PMG.SERVICE.IGNORE} (one-shot jobs).
+      name: 'PMG: Services discovery'
+      key: pmg.services.discovery
+    - uuid: 5d86d3ad8a515de3be4dc11a4c9fbda1
+      type: DEPENDENT
+      lifetime: 30d
+      master_item:
+        key: pmg.cluster.raw
+      preprocessing:
+      - type: JAVASCRIPT
+        parameters:
+        - |-
+          var d = JSON.parse(value);
+          var out = [];
+          for (var i = 0; i < d.nodes.length; i++) {
+              out.push({
+                  '{#NODE}': String(d.nodes[i].name || 'unknown'),
+                  '{#NODE.TYPE}': String(d.nodes[i].type || 'unknown')
+              });
+          }
+          return JSON.stringify(out);
+      item_prototypes:
+      - uuid: d64f25eecc395bc9864aecd659bf11a1
+        type: DEPENDENT
+        value_type: UNSIGNED
+        master_item:
+          key: pmg.cluster.raw
+        name: 'PMG: Node {#NODE}: uptime'
+        key: pmg.cluster.node.uptime[{#NODE}]
+        preprocessing:
+        - type: JSONPATH
+          parameters:
+          - $.nodes[?(@.name=='{#NODE}')].uptime
+          error_handler: DISCARD_VALUE
+        units: uptime
+      - uuid: bb59833e49fa520c9d30cc181dc26b01
+        type: DEPENDENT
+        value_type: FLOAT
+        master_item:
+          key: pmg.cluster.raw
+        name: 'PMG: Node {#NODE}: CPU utilization'
+        key: pmg.cluster.node.cpu[{#NODE}]
+        preprocessing:
+        - type: JSONPATH
+          parameters:
+          - $.nodes[?(@.name=='{#NODE}')].cpu_pused
+          error_handler: DISCARD_VALUE
+        units: '%'
+      - uuid: 970033351eb753c3adbc13e87c49c7aa
+        type: DEPENDENT
+        value_type: FLOAT
+        master_item:
+          key: pmg.cluster.raw
+        name: 'PMG: Node {#NODE}: Memory utilization'
+        key: pmg.cluster.node.mem.pused[{#NODE}]
+        preprocessing:
+        - type: JSONPATH
+          parameters:
+          - $.nodes[?(@.name=='{#NODE}')].mem_pused
+          error_handler: DISCARD_VALUE
+        units: '%'
+      - uuid: 401df64126545df88f40b7dee4733ff9
+        type: DEPENDENT
+        value_type: FLOAT
+        master_item:
+          key: pmg.cluster.raw
+        name: 'PMG: Node {#NODE}: Load average (1m)'
+        key: pmg.cluster.node.loadavg1[{#NODE}]
+        preprocessing:
+        - type: JSONPATH
+          parameters:
+          - $.nodes[?(@.name=='{#NODE}')].loadavg[0]
+          error_handler: DISCARD_VALUE
+      - uuid: 07dbf62d11ec560bbebc11a4053dd502
+        type: DEPENDENT
+        value_type: UNSIGNED
+        master_item:
+          key: pmg.cluster.raw
+        name: 'PMG: Node {#NODE}: Config DB in sync'
+        key: pmg.cluster.node.insync[{#NODE}]
+        preprocessing:
+        - type: JSONPATH
+          parameters:
+          - $.nodes[?(@.name=='{#NODE}')].insync_num
+          error_handler: DISCARD_VALUE
+        valuemaps:
+        - name: 'PMG: Config DB sync'
+      - uuid: 7e17cbb8cc5a5d5e86fa5735bc76218e
+        type: DEPENDENT
+        value_type: CHAR
+        master_item:
+          key: pmg.cluster.raw
+        name: 'PMG: Node {#NODE}: PMG version'
+        key: pmg.cluster.node.version[{#NODE}]
+        preprocessing:
+        - type: JSONPATH
+          parameters:
+          - $.nodes[?(@.name=='{#NODE}')].pmgversion
+          error_handler: DISCARD_VALUE
+        history: 7d
+      trigger_prototypes:
+      - uuid: db8c3751a209566287ea483000b01576
+        expression: nodata(/Proxmox Mail Gateway by HTTP/pmg.cluster.node.uptime[{#NODE}],15m)=1
+        name: 'PMG: Cluster node {#NODE} is unreachable via API'
+        priority: HIGH
+        description: The node stopped appearing in GET /cluster/status responses (node down, network partition or the remote node refuses API calls).
+        tags:
+        - tag: component
+          value: cluster
+        - tag: target
+          value: pmg
+      - uuid: fd272023e2a95f1e9fec90b0bbaf4690
+        expression: avg(/Proxmox Mail Gateway by HTTP/pmg.cluster.node.insync[{#NODE}],5m)=0
+        name: 'PMG: Cluster node {#NODE}: config DB out of sync'
+        priority: WARNING
+        description: The node has not replicated the configuration database within 3 minutes.
+        tags:
+        - tag: component
+          value: cluster
+        - tag: target
+          value: pmg
+      - uuid: 306b872709125e479400cf2ac89ab832
+        expression: avg(/Proxmox Mail Gateway by HTTP/pmg.cluster.node.cpu[{#NODE}],10m)>{$PMG.CPU.PUSED.MAX.WARN}
+        name: 'PMG: Cluster node {#NODE}: high CPU utilization'
+        priority: INFO
+        description: CPU utilization of the cluster node above {$PMG.CPU.PUSED.MAX.WARN}% for 10 minutes.
+        tags:
+        - tag: component
+          value: cluster
+        - tag: target
+          value: pmg
+      - uuid: 1c4bce904818590ead01998db34eecb7
+        expression: avg(/Proxmox Mail Gateway by HTTP/pmg.cluster.node.mem.pused[{#NODE}],10m)>{$PMG.MEM.PUSED.MAX.WARN}
+        name: 'PMG: Cluster node {#NODE}: high memory utilization'
+        priority: INFO
+        description: Memory utilization of the cluster node above {$PMG.MEM.PUSED.MAX.WARN}% for 10 minutes.
+        tags:
+        - tag: component
+          value: cluster
+        - tag: target
+          value: pmg
+      description: Discovers cluster nodes from GET /cluster/status. On a standalone installation discovers the local node; in that case the CPU/memory triggers duplicate the node-level triggers at INFO severity.
+      name: 'PMG: Cluster nodes discovery'
+      key: pmg.cluster.nodes.discovery
+    triggers:
+    - uuid: 0d28d31c90ea5c5084996d9cfb60a000
+      expression: nodata(/Proxmox Mail Gateway by HTTP/pmg.node.raw,15m)=1
+      name: 'PMG: API is unreachable (no data)'
+      priority: HIGH
+      description: No node status has been collected for 15 minutes. The PMG host may be down, unreachable from Zabbix, or the API credentials are wrong. Check Latest data for error details on pmg.node.raw.
+      tags:
+      - tag: scope
+        value: availability
+      - tag: target
+        value: pmg
+    - uuid: ecc88180df425185a1c6cec9763848d7
+      expression: nodata(/Proxmox Mail Gateway by HTTP/pmg.queue.raw,10m)=1
+      name: 'PMG: Queue data is missing'
+      priority: AVERAGE
+      description: Mail queue collection stopped working while other API calls may still succeed - queue monitoring is the primary purpose of this template.
+      tags:
+      - tag: scope
+        value: availability
+      - tag: component
+        value: queue
+      - tag: target
+        value: pmg
+    - uuid: d06132b6647a54e588b16d368949c6e5
+      expression: nodata(/Proxmox Mail Gateway by HTTP/pmg.stats.raw,30m)=1
+      name: 'PMG: Mail statistics are missing'
+      priority: INFO
+      description: Mail statistics collection stopped working.
+      tags:
+      - tag: scope
+        value: availability
+      - tag: target
+        value: pmg
+    - uuid: 90c2e8b2aa4451299e0ce6cd0531442f
+      expression: nodata(/Proxmox Mail Gateway by HTTP/pmg.cluster.raw,20m)=1
+      name: 'PMG: Cluster status is missing'
+      priority: WARNING
+      description: Cluster status collection stopped working.
+      tags:
+      - tag: scope
+        value: availability
+      - tag: target
+        value: pmg
+    - uuid: cb40745e565058c3a8afe63c8461f414
+      expression: nodata(/Proxmox Mail Gateway by HTTP/pmg.version.raw,6h)=1
+      name: 'PMG: Version, subscription and certificate data is missing'
+      priority: INFO
+      description: Version/subscription/certificate collection stopped working.
+      tags:
+      - tag: scope
+        value: availability
+      - tag: target
+        value: pmg
+    - uuid: f5e7b6b0cb34504fa81acb7d45c5728e
+      expression: last(/Proxmox Mail Gateway by HTTP/pmg.node.uptime)<600
+      name: 'PMG: Host has been restarted (uptime < 10 minutes)'
+      priority: INFO
+      description: Uptime below 10 minutes - the PMG host was rebooted.
+      manual_close: 'YES'
+      tags:
+      - tag: scope
+        value: notice
+      - tag: target
+        value: pmg
+    - uuid: 129bf7231e235602bce8c77bc9301328
+      expression: avg(/Proxmox Mail Gateway by HTTP/pmg.node.cpu,5m)>{$PMG.CPU.PUSED.MAX.WARN}
+      name: 'PMG: High CPU utilization'
+      priority: WARNING
+      description: CPU utilization above {$PMG.CPU.PUSED.MAX.WARN}% for 5 minutes.
+      tags:
+      - tag: scope
+        value: performance
+      - tag: target
+        value: pmg
+    - uuid: 46be597f70f356cc8d07eb3a8a4ed7ff
+      expression: avg(/Proxmox Mail Gateway by HTTP/pmg.node.cpu,5m)>{$PMG.CPU.PUSED.MAX.HIGH}
+      name: 'PMG: Critical CPU utilization'
+      priority: AVERAGE
+      description: CPU utilization above {$PMG.CPU.PUSED.MAX.HIGH}% for 5 minutes.
+      tags:
+      - tag: scope
+        value: performance
+      - tag: target
+        value: pmg
+    - uuid: dd06b43e1079523eb857e3fee3e6961b
+      expression: avg(/Proxmox Mail Gateway by HTTP/pmg.node.loadavg1,5m)>last(/Proxmox Mail Gateway by HTTP/pmg.node.cpu.cores)*{$PMG.LOAD.RATIO.WARN}
+      name: 'PMG: Load average too high (relative to CPU count)'
+      priority: WARNING
+      description: 1-minute load average exceeds {$PMG.LOAD.RATIO.WARN} x CPU cores for 5 minutes.
+      tags:
+      - tag: scope
+        value: performance
+      - tag: target
+        value: pmg
+    - uuid: fdaf05d6473a50e498d0c74cad4b5c0c
+      expression: avg(/Proxmox Mail Gateway by HTTP/pmg.node.mem.pused,5m)>{$PMG.MEM.PUSED.MAX.WARN}
+      name: 'PMG: High memory utilization'
+      priority: WARNING
+      description: Memory utilization above {$PMG.MEM.PUSED.MAX.WARN}% for 5 minutes.
+      tags:
+      - tag: scope
+        value: performance
+      - tag: target
+        value: pmg
+    - uuid: d0698c294ce15f8190649d03fafe1b51
+      expression: avg(/Proxmox Mail Gateway by HTTP/pmg.node.mem.pused,5m)>{$PMG.MEM.PUSED.MAX.HIGH}
+      name: 'PMG: Critical memory utilization'
+      priority: AVERAGE
+      description: Memory utilization above {$PMG.MEM.PUSED.MAX.HIGH}% for 5 minutes.
+      tags:
+      - tag: scope
+        value: performance
+      - tag: target
+        value: pmg
+    - uuid: 644d0f7ef8ed50bd92e09c06220d7b4e
+      expression: avg(/Proxmox Mail Gateway by HTTP/pmg.node.swap.pused,15m)>{$PMG.SWAP.PUSED.MAX.WARN}
+      name: 'PMG: High swap utilization'
+      priority: WARNING
+      description: Swap usage above {$PMG.SWAP.PUSED.MAX.WARN}% for 15 minutes - the host is under memory pressure.
+      tags:
+      - tag: scope
+        value: performance
+      - tag: target
+        value: pmg
+    - uuid: a47fb26b21a05c4bbd3f9956628641f9
+      expression: avg(/Proxmox Mail Gateway by HTTP/pmg.node.rootfs.pused,5m)>{$PMG.ROOTFS.PUSED.MAX.WARN}
+      name: 'PMG: Root filesystem is running out of space'
+      priority: WARNING
+      description: Root filesystem usage above {$PMG.ROOTFS.PUSED.MAX.WARN}%. The quarantine database and mail logs grow continuously - clean the quarantine or extend the disk before the system stops accepting mail.
+      tags:
+      - tag: scope
+        value: capacity
+      - tag: target
+        value: pmg
+    - uuid: 5288ac653cce535fb0ba8036fd221310
+      expression: avg(/Proxmox Mail Gateway by HTTP/pmg.node.rootfs.pused,5m)>{$PMG.ROOTFS.PUSED.MAX.HIGH}
+      name: 'PMG: Root filesystem is critically full'
+      priority: AVERAGE
+      description: Root filesystem usage above {$PMG.ROOTFS.PUSED.MAX.HIGH}% - mail processing is about to fail.
+      tags:
+      - tag: scope
+        value: capacity
+      - tag: target
+        value: pmg
+    - uuid: 2c557c57c8bb576f9d79d9264956e418
+      expression: avg(/Proxmox Mail Gateway by HTTP/pmg.node.iowait,15m)>{$PMG.IOWAIT.MAX.WARN}
+      name: 'PMG: High disk I/O wait'
+      priority: WARNING
+      description: CPU iowait above {$PMG.IOWAIT.MAX.WARN}% for 15 minutes - the disks cannot keep up (quarantine cleanup, high mail volume or failing disk).
+      tags:
+      - tag: scope
+        value: performance
+      - tag: target
+        value: pmg
+    - uuid: eb1942ac268255389888cb7d76431b4a
+      expression: avg(/Proxmox Mail Gateway by HTTP/pmg.node.insync,5m)=0
+      name: 'PMG: Configuration database is out of sync'
+      priority: WARNING
+      description: 'The node reports insync=false: the PMG config database has not been replicated within 3 minutes.'
+      tags:
+      - tag: component
+        value: cluster
+      - tag: target
+        value: pmg
+    - uuid: cd13f4a0e9f35e48b9f80eb34b784673
+      expression: abs(avg(/Proxmox Mail Gateway by HTTP/pmg.node.timedrift,10m))>{$PMG.TIMESKEW.MAX.WARN}
+      name: 'PMG: Large clock drift between Zabbix and PMG'
+      priority: WARNING
+      description: Reported server time differs from the Zabbix clock by more than {$PMG.TIMESKEW.MAX.WARN} seconds - NTP is probably not working on the PMG host.
+      tags:
+      - tag: scope
+        value: notice
+      - tag: target
+        value: pmg
+    - uuid: efeb2fcbf22b5779b49b462d26a87974
+      expression: last(/Proxmox Mail Gateway by HTTP/pmg.node.pmgversion,#2)<>last(/Proxmox Mail Gateway by HTTP/pmg.node.pmgversion,#1)
+      name: 'PMG: PMG version has changed'
+      priority: INFO
+      description: The installed PMG version has changed (upgrade performed).
+      manual_close: 'YES'
+      tags:
+      - tag: scope
+        value: notice
+      - tag: target
+        value: pmg
+    - uuid: 245682a1fc50581a8b6893c4cfb64a18
+      expression: avg(/Proxmox Mail Gateway by HTTP/pmg.queue.deferred.messages,5m)>={$PMG.QUEUE.DEFERRED.WARN}
+      name: 'PMG: Deferred mail queue is filling up'
+      priority: WARNING
+      description: More than {$PMG.QUEUE.DEFERRED.WARN} messages are waiting in the deferred queue. Outbound mail is not being delivered - check the mail log, DNS and the receiving MTAs.
+      tags:
+      - tag: component
+        value: queue
+      - tag: target
+        value: pmg
+    - uuid: a0d8edc02f7b5ae482576c5af1055e0d
+      expression: avg(/Proxmox Mail Gateway by HTTP/pmg.queue.deferred.messages,5m)>={$PMG.QUEUE.DEFERRED.HIGH}
+      name: 'PMG: Deferred mail queue is critically full'
+      priority: AVERAGE
+      description: More than {$PMG.QUEUE.DEFERRED.HIGH} messages deferred. Mail flow is severely disrupted.
+      tags:
+      - tag: component
+        value: queue
+      - tag: target
+        value: pmg
+    - uuid: 2cb00269e98b5ea5ac04fc943a6fa290
+      expression: avg(/Proxmox Mail Gateway by HTTP/pmg.queue.deferred.oldest,10m)>{$PMG.QUEUE.OLDEST.WARN}
+      name: 'PMG: Oldest deferred message is too old'
+      priority: WARNING
+      description: A message has been sitting in the deferred queue for longer than {$PMG.QUEUE.OLDEST.WARN} seconds even though the queue may be small.
+      tags:
+      - tag: component
+        value: queue
+      - tag: target
+        value: pmg
+    - uuid: bbfa2cd8f6a45755b66322e12bd2b020
+      expression: avg(/Proxmox Mail Gateway by HTTP/pmg.queue.active.messages,5m)>{$PMG.QUEUE.ACTIVE.WARN}
+      name: 'PMG: Active queue is backing up'
+      priority: WARNING
+      description: More than {$PMG.QUEUE.ACTIVE.WARN} messages in the active queue - deliveries are not draining.
+      tags:
+      - tag: component
+        value: queue
+      - tag: target
+        value: pmg
+    - uuid: 010b3be1770f5450ae38bd6bdfc7c468
+      expression: avg(/Proxmox Mail Gateway by HTTP/pmg.queue.hold.messages,10m)>{$PMG.QUEUE.HOLD.WARN}
+      name: 'PMG: Messages are waiting in the hold queue'
+      priority: WARNING
+      description: More than {$PMG.QUEUE.HOLD.WARN} messages parked in the hold queue. Held mail must be released or deleted manually.
+      tags:
+      - tag: component
+        value: queue
+      - tag: target
+        value: pmg
+    - uuid: 19f3ac1b711151fc91dd2b8d067c93a5
+      expression: avg(/Proxmox Mail Gateway by HTTP/pmg.queue.total,10m)>{$PMG.QUEUE.TOTAL.WARN}
+      name: 'PMG: Total mail queue is too large'
+      priority: WARNING
+      description: More than {$PMG.QUEUE.TOTAL.WARN} messages queued in total.
+      tags:
+      - tag: component
+        value: queue
+      - tag: target
+        value: pmg
+    - uuid: cc8ef85eeb005356b46737f11942d779
+      expression: last(/Proxmox Mail Gateway by HTTP/pmg.mail.virus.count)>0
+      name: 'PMG: Virus detected in the last hour'
+      priority: WARNING
+      description: At least one mail containing a virus was detected in the last hour. Check pmg.mail.virus.names for the detected malware.
+      manual_close: 'YES'
+      tags:
+      - tag: component
+        value: mail
+      - tag: target
+        value: pmg
+    - uuid: d4407a5b72985e30be68d01706d15794
+      expression: last(/Proxmox Mail Gateway by HTTP/pmg.pkg.updates)>0
+      name: 'PMG: Package updates are available'
+      priority: INFO
+      description: Pending package upgrades are reported by the API (the apt package cache must be refreshed on the PMG host for the list to be current).
+      manual_close: 'YES'
+      tags:
+      - tag: scope
+        value: notice
+      - tag: target
+        value: pmg
+    - uuid: 3d7fcbcdb7b15a7196a6db855b2f7b24
+      expression: last(/Proxmox Mail Gateway by HTTP/pmg.cert.days)<{$PMG.CERT.EXPIRY.WARN} and last(/Proxmox Mail Gateway by HTTP/pmg.cert.days)>=0
+      name: 'PMG: Node certificate expires soon'
+      priority: WARNING
+      description: The node certificate that expires next is valid for less than {$PMG.CERT.EXPIRY.WARN} days.
+      tags:
+      - tag: scope
+        value: security
+      - tag: target
+        value: pmg
+    - uuid: 19fa8f5c179a5435b53336cd1e30b947
+      expression: last(/Proxmox Mail Gateway by HTTP/pmg.cert.days)<{$PMG.CERT.EXPIRY.HIGH}
+      name: 'PMG: Node certificate has expired or expires imminently'
+      priority: AVERAGE
+      description: The node certificate that expires next is valid for less than {$PMG.CERT.EXPIRY.HIGH} days (or has already expired). Browsers and mail flows using TLS verification will fail.
+      tags:
+      - tag: scope
+        value: security
+      - tag: target
+        value: pmg
+    - uuid: cbac54f1bdeb5a098ba1535c63bf14c6
+      expression: last(/Proxmox Mail Gateway by HTTP/pmg.subscription.status)="notfound"
+      name: 'PMG: No subscription found'
+      priority: INFO
+      description: The PMG node reports subscription status "notfound". Monitoring works without a subscription; this is informational only.
+      manual_close: 'YES'
+      tags:
+      - tag: scope
+        value: notice
+      - tag: target
+        value: pmg
+    graphs:
+    - uuid: 45ad9c4748105e6080196f2c31dd8f2c
+      name: 'PMG: Mail queue size'
+      ymin_type: FIXED
+      ymin_value: '0'
+      graph_items:
+      - sortorder: '0'
+        color: 1A7C11
+        item:
+          host: Proxmox Mail Gateway by HTTP
+          key: pmg.queue.total
+      - sortorder: '1'
+        color: F63100
+        item:
+          host: Proxmox Mail Gateway by HTTP
+          key: pmg.queue.deferred.messages
+      - sortorder: '2'
+        color: 2774A4
+        item:
+          host: Proxmox Mail Gateway by HTTP
+          key: pmg.queue.active.messages
+      - sortorder: '3'
+        color: FFD86F
+        item:
+          host: Proxmox Mail Gateway by HTTP
+          key: pmg.queue.incoming.messages
+      - sortorder: '4'
+        color: 9E25FB
+        item:
+          host: Proxmox Mail Gateway by HTTP
+          key: pmg.queue.hold.messages
+    - uuid: a0351c303eb151a08fef16d8b3fe3095
+      name: 'PMG: Mail flow (messages per hour)'
+      ymin_type: FIXED
+      ymin_value: '0'
+      graph_items:
+      - sortorder: '0'
+        color: 1A7C11
+        item:
+          host: Proxmox Mail Gateway by HTTP
+          key: pmg.mail.count.in
+      - sortorder: '1'
+        color: 2774A4
+        item:
+          host: Proxmox Mail Gateway by HTTP
+          key: pmg.mail.count.out
+      - sortorder: '2'
+        color: F63100
+        item:
+          host: Proxmox Mail Gateway by HTTP
+          key: pmg.mail.spam.in
+      - sortorder: '3'
+        color: 9E25FB
+        item:
+          host: Proxmox Mail Gateway by HTTP
+          key: pmg.mail.virus.in
+    - uuid: 3ac02e465be15443bedaa3c916d7edf8
+      name: 'PMG: Mail traffic (bytes per hour)'
+      ymin_type: FIXED
+      ymin_value: '0'
+      graph_items:
+      - sortorder: '0'
+        color: 1A7C11
+        item:
+          host: Proxmox Mail Gateway by HTTP
+          key: pmg.mail.bytes.in
+      - sortorder: '1'
+        color: 2774A4
+        item:
+          host: Proxmox Mail Gateway by HTTP
+          key: pmg.mail.bytes.out
+    - uuid: 624eb07e2b5657e2b4072d2a4b37527b
+      name: 'PMG: Mail flow (5 minutes)'
+      ymin_type: FIXED
+      ymin_value: '0'
+      graph_items:
+      - sortorder: '0'
+        color: 1A7C11
+        item:
+          host: Proxmox Mail Gateway by HTTP
+          key: pmg.mail.count.in.5m
+      - sortorder: '1'
+        color: 2774A4
+        item:
+          host: Proxmox Mail Gateway by HTTP
+          key: pmg.mail.count.out.5m
+      - sortorder: '2'
+        color: F63100
+        item:
+          host: Proxmox Mail Gateway by HTTP
+          key: pmg.mail.spam.in.5m
+    - uuid: 00a0221cd31854af94489542a7726634
+      name: 'PMG: System utilization'
+      ymin_type: FIXED
+      ymin_value: '0'
+      ymax_type: FIXED
+      ymax_value: '100'
+      graph_items:
+      - sortorder: '0'
+        color: 1A7C11
+        item:
+          host: Proxmox Mail Gateway by HTTP
+          key: pmg.node.cpu
+      - sortorder: '1'
+        color: 2774A4
+        item:
+          host: Proxmox Mail Gateway by HTTP
+          key: pmg.node.mem.pused
+      - sortorder: '2'
+        color: F63100
+        item:
+          host: Proxmox Mail Gateway by HTTP
+          key: pmg.node.iowait
+    - uuid: f962b4e53b225fa88cca9d3a25d7f0a3
+      name: 'PMG: Deferred queue age'
+      ymin_type: FIXED
+      ymin_value: '0'
+      graph_items:
+      - sortorder: '0'
+        color: F63100
+        item:
+          host: Proxmox Mail Gateway by HTTP
+          key: pmg.queue.deferred.oldest
